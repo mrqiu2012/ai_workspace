@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "services": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cwd": {"type": "string"},
+          "command": {"type": "string"},
+          "args": {"type": "array", "items": {"type": "string"}},
+          "port": {"type": "integer"},
+          "label": {"type": "string"}
+        },
+        "required": ["cwd","command","args","port","label"]
+      }
+    },
+    "reason": {"type":"string"}
+  },
+  "required":["services","reason"]
+}

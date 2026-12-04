@@ -1,0 +1,23 @@
+{
+  "name": "design-prototype",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node scripts/prepare-sites-build.mjs",
+    "preview": "vite preview",
+    "test:sites": "node --test tests/sites-worker.test.mjs",
+    "start": "node local/server.mjs --open",
+    "package:local": "npm run build && node scripts/package-local.mjs"
+  },
+  "dependencies": {
+    "@browsermt/bergamot-translator": "0.4.9",
+    "@vitejs/plugin-react": "5.0.4",
+    "image-size": "2.3.0",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "vite": "6.4.2"
+  },
+  "description": "本地项目管理工作台，发现电脑中的真实工程，查看项目说明并管理本地服务。"
+}

@@ -1,0 +1,12 @@
+{
+  "type":"object",
+  "additionalProperties":false,
+  "properties":{
+    "addresses":{"type":"array","items":{
+      "type":"object","additionalProperties":false,
+      "properties":{"url":{"type":"string"},"label":{"type":"string","enum":["网页地址","API 地址","访问地址"]},"source":{"type":"string"},"line":{"type":"integer"}},
+      "required":["url","label","source","line"]
+    }}
+  },
+  "required":["addresses"]
+}

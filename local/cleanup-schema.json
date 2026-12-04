@@ -1,0 +1,11 @@
+{
+  "type": "object", "additionalProperties": false,
+  "properties": {
+    "items": {"type":"array","items":{
+      "type":"object","additionalProperties":false,
+      "properties":{"id":{"type":"integer"},"advice":{"type":"string","enum":["清理","复核","保留"]},"reason":{"type":"string"}},
+      "required":["id","advice","reason"]
+    }}
+  },
+  "required":["items"]
+}

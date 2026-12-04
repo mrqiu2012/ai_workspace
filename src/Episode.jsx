@@ -1,0 +1,28 @@
+import React,{useRef,useState} from 'react';
+import {Btn,Panel,Row,Pill,asset,useStored,status,stages,stamp} from './shared';
+const formats=['横版','竖版'];
+export function Episode({p}){
+ const gmail=p.id==='gmail';
+ const starter={formats:{横版:{version:2,state:gmail?'已通过':'粗剪中',exported:gmail},竖版:{version:3,state:gmail?'待审':'粗剪中',exported:false}},draft:p.name+' · 口播稿',cover:1,title:p.name,notes:[],releases:gmail?[{fmt:'横版',version:2,cover:1,title:p.name,platform:'B 站',time:'示例记录',url:''}]:[]};
+ const [data,save]=useStored('episode.'+p.id,starter),[stage,setStage]=useState(gmail?3:1),[fmt,F]=useState(gmail?'竖版':'横版'),[note,N]=useState(''),[link,L]=useState(''),[platform,P]=useState('B 站'),[notice,M]=useState(''),[text,T]=useState(data.draft),[title,H]=useState(data.title),[cv,C]=useState(data.cover);
+ const video=useRef(null),current=data.formats[fmt],coverSrc=c=>asset(p.id+'-cover'+(c===2?'-2':'')+'.webp');
+ function changeStage(i){setStage(i);M('')}
+ function updateFormat(patch,label){save({...data,formats:{...data.formats,[fmt]:{...current,...patch}}});M(label);status(p.id,fmt+(patch.state||current.state))}
+ function review(s){updateFormat({state:s},fmt+' v'+current.version+' · '+s)}
+ function addNote(){if(!note.trim())return;save({...data,notes:[...data.notes,{fmt,v:current.version,sec:Math.floor(video.current?.currentTime||0),body:note.trim()}]});N('')}
+ function publish(e){e.preventDefault();const record={fmt,version:current.version,cover:data.cover,title:data.title,platform,time:stamp(),url:link.trim()};save({...data,releases:[record,...data.releases]});M('已登记'+platform+'的发布组合');L('');status(p.id,fmt+'已发布')}
+ return <><nav className="workflow" aria-label="制作阶段">{stages.map((s,i)=><button key={s} className={stage===i?'on':''} onClick={()=>changeStage(i)}><small>{String(i+1).padStart(2,'0')}</small>{s}</button>)}</nav>
+ <div className="actionbar"><h2>{stages[stage]}</h2><div className="toggle">{formats.map(f=><button key={f} onClick={()=>{F(f);M('')}} className={fmt===f?'on':''}>{f}</button>)}</div></div>
+ <div className="split"><Panel title={stage===3?'本轮审片':stage===4?'平台发布材料':stage===5?'导出与登记':'本期材料'} action={<Pill tone="neutral">{fmt} · v{current.version}</Pill>}>
+ {stage===0&&<><label>采用的文稿<textarea value={text} onChange={e=>T(e.target.value)} rows="5"/></label><Btn kind="primary" onClick={()=>{save({...data,draft:text,draftV:(data.draftV||1)+1});M('已采用新稿件版本')}} disabled={!text.trim()}>保存为新稿</Btn></>}
+ {(stage===1||stage===2||stage===3)&&<><video ref={video} key={p.id+fmt} controls playsInline preload="metadata" src={asset(p.id+'-sample.mp4')} aria-label="示例审片片段"/><small>演示片段 · 8 秒 · 共用横屏样片</small></>}
+ {stage===1&&<><Row label="本轮粗剪">{fmt} v{current.version}</Row><Btn kind="dark" onClick={()=>updateFormat({version:current.version+1,state:'粗剪中',exported:false},'已登记新的粗剪版本')}>登记新版粗剪</Btn></>}
+ {stage===2&&<><Row label="字幕版本">字幕 v{data['subs'+fmt]||1}</Row><Btn onClick={()=>{save({...data,['subs'+fmt]:(data['subs'+fmt]||1)+1});M('已登记本规格新版字幕')}}>登记新版字幕</Btn></>}
+ {stage===3&&<div className="controls">{current.state==='待审'?<><Btn kind="dark" onClick={()=>review('已通过')}>通过审片</Btn><Btn onClick={()=>review('待修改')}>退回修改</Btn></>:<Btn kind="dark" onClick={()=>updateFormat({state:'待审',version:current.state==='待修改'?current.version+1:current.version,exported:false},'已送审')}>{current.state==='待修改'?'提交新版复审':'送审此版本'}</Btn>}</div>}
+ {stage===4&&<><div className="choices">{[1,2].map(c=><button key={c} className={cv===c?'selected':''} onClick={()=>C(c)}><img src={coverSrc(c)} alt={'封面 v'+c}/><span>封面 v{c}</span></button>)}</div><label>发布标题<input value={title} onChange={e=>H(e.target.value)}/></label><Btn kind="primary" disabled={!title.trim()} onClick={()=>{save({...data,title:title.trim(),cover:cv});M('已采用所选封面与文案')}}>采用此组合</Btn></>}
+ {stage===5&&<><Row label="当前导出">{current.exported?'已导出':'待导出'}</Row><Btn onClick={()=>updateFormat({exported:true},'已登记该规格的导出文件')}>登记导出</Btn><form onSubmit={publish}><div className="fields"><label>发布平台<select value={platform} onChange={e=>P(e.target.value)}><option>B 站</option><option>抖音</option><option>视频号</option></select></label><label>发布链接<input type="url" pattern="https?://.+" required value={link} onChange={e=>L(e.target.value)} placeholder="https://"/></label></div><Btn disabled={!current.exported} kind="dark">登记实际发布</Btn></form></>}
+ <p className="notice" aria-live="polite">{notice}</p>
+ </Panel><div><Panel title="规格进度">{formats.map(f=><Row key={f} label={f+' v'+data.formats[f].version}>{data.formats[f].state}{data.releases.some(r=>r.fmt===f&&r.version===data.formats[f].version)?' · 已发布':''}</Row>)}</Panel>
+ {stage===3?<Panel title="审片意见"><form onSubmit={e=>{e.preventDefault();addNote()}}><label>关联当前时间点<input value={note} onChange={e=>N(e.target.value)} placeholder="记录需要调整的地方"/></label><Btn disabled={!note.trim()}>添加意见</Btn></form>{data.notes.filter(n=>n.fmt===fmt).map((n,i)=><p key={i} className="item"><b>00:{String(n.sec).padStart(2,'0')} · v{n.v}</b> {n.body}</p>)}</Panel>:stage===5?<Panel title="发布记录">{data.releases.length===0?<p>暂无发布记录</p>:data.releases.map((r,i)=><details className="item" key={i}><summary>{r.platform} · {r.fmt} v{r.version} · {r.time}</summary><p>{r.title}</p><a href={coverSrc(r.cover)} target="_blank" rel="noreferrer">当次封面 v{r.cover}</a> · <a href={asset(p.id+'-sample.mp4')} target="_blank" rel="noreferrer">成片样片</a>{/^https?:\/\//.test(r.url)&&<> · <a href={r.url} target="_blank" rel="noreferrer">发布链接</a></>}</details>)}</Panel>:<Panel title="当前采用版本"><Row label="稿件">文稿 v{data.draftV||1}</Row><Row label="封面">封面 v{data.cover}</Row><Row label="发布标题">{data.title}</Row></Panel>}</div></div></>
+}
+
