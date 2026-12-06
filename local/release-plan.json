@@ -1,0 +1,56 @@
+{
+  "type": "object",
+  "properties": {
+    "summary": {
+      "type": "string",
+      "description": "概述 targets 中列出的正式发布目标；若为空，说明缺少哪项发布依据。"
+    },
+    "targets": {
+      "type": "array",
+      "description": "项目可执行的正式发布目标，每个目标单列。仅供本地下载的构建产物归入打包记录。",
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "verification": {
+            "type": "string",
+            "description": "发布后如何核实目标端版本，可在此补充配置、脚本或文档依据。"
+          },
+          "source": {
+            "type": "string",
+            "description": "一个实际存在、能佐证该发布目标的项目文件。只填相对于项目根目录的完整文件路径，如 deploy/publish.sh。多个依据选其中一个；行号、链接和说明放在 verification。"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "server",
+              "client"
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "destination",
+          "scope",
+          "verification",
+          "source",
+          "kind"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "summary",
+    "targets"
+  ],
+  "additionalProperties": false
+}

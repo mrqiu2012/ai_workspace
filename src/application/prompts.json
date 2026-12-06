@@ -1,86 +1,86 @@
 {
   "projects.discover": {
-    "instruction": "读取 {source_refs} 及 {scan_roots}，核对真实目录和项目边界，沿用 {confirmed_mappings}。只做项目级发现。把疑似副本、共用素材、待确认项和不可用来源分别列出。",
+    "instruction": "找出本机的项目，按类型整理好。",
     "fields": "sources[{id,state,last_success_at}]、projects[{id,root,type,parent_id,source_ids}]、candidates[{path,reason}]"
   },
   "app.inspect": {
-    "instruction": "在 {root} 及指定范围采集目录首层、Git 摘要、本地服务、已配置服务器及已有交付入口；复用以下对应的只读子任务。将每块结果独立回传，关联服务与实际工作目录。",
+    "instruction": "看看这个项目现在怎么样，还有哪些操作可用。",
     "fields": "root、sections[{name,task_id,status,observed_at,result_ref}]、links[{service_id,worktree_path,branch}]"
   },
   "disk.inspect": {
-    "instruction": "扫描 {path} 到 {depth}，按同一口径统计磁盘分配字节；记录统计范围、忽略项和链接处理。仅与可比的 {baseline_id} 计算增量。列出可能属于依赖、缓存、构建或源码的依据。",
+    "instruction": "看看这个目录占了多少空间，有什么变化。",
     "fields": "scan_id、baseline_id、metric、nodes[{path,parent,kind,allocated_bytes,share_of_root,delta_bytes,coverage}]、excluded[]"
   },
   "git.inspect": {
-    "instruction": "核对 {repo} 的当前 HEAD、本地分支、已获取的远程跟踪引用及所有已登记 worktree；在各自路径读取索引和工作文件状态。列出 detached HEAD、不可达工作树和未知的最近获取时间。",
+    "instruction": "看看项目有哪些分支、工作树和未提交的改动。",
     "fields": "is_repo、head、last_fetch_at、branches[{ref,oid,upstream,worktree_paths}]、worktrees[{path,head,branch,staged[],unstaged[],untracked[],status}]"
   },
   "runtime.local": {
-    "instruction": "根据 {project_paths}、{service_ids} 核对本机进程、监听地址、端口和工作目录。返回浏览器可打开的 HTTP(S) 入口 access_url。说明进程与项目的关联依据；无法确定运行版本时标未知。",
+    "instruction": "看看本地项目有没有在跑，从哪里打开。",
     "fields": "services[{id,state,pid,listen,port,access_url,cwd,worktree_path,observed_version,association_evidence}]"
   },
   "runtime.local.start": {
-    "instruction": "在 {root} 核对本地服务 {service_ids} 的启动入口及现有进程，已运行时沿用现有实例。启动后回读进程、监听及运行版本。",
+    "instruction": "把这个项目跑起来，确认能正常打开。",
     "fields": "services[{id,state,pid,listen,port,access_url,cwd,observed_version,association_evidence}]"
   },
   "runtime.local.stop": {
-    "instruction": "按 {root} 及 {service_ids} 核实本地服务的归属，停止匹配实例并复查进程和监听状态。已停止时直接返回观察结果。",
+    "instruction": "停掉工作台启动的这个项目。",
     "fields": "services[{id,state,pid,listen,port,access_url,cwd,observed_version,association_evidence}]"
   },
   "runtime.remote": {
-    "instruction": "只读检查配置好的 {target_ref} 和 {service_ids}。核对可达性、各服务实际运行状态、端口、发布目录和运行版本，返回该环境配置的网页访问地址 access_url，未配置时返回 null。逐服务标出证据。",
+    "instruction": "看看服务器能不能访问，线上跑的是哪个版本。",
     "fields": "environment、connection_state、services[{id,state,port,access_url,release_path,observed_version,version_source,checked_at}]"
   },
   "delivery.discover": {
-    "instruction": "读取 {root} 的工程配置和已有脚本，按工程配置识别网站构建、客户端打包、客户端更新渠道及服务端部署，仅返回有依据的操作，标注各自输入、来源文件与目标。仅登记入口。",
+    "instruction": "看看这个项目可以怎么打包和发布。",
     "fields": "packages[{kind,label,definition_path}]、operations[{id,kind,definition_path,input_kind,targets[],expected_output}]"
   },
   "delivery.build": {
-    "instruction": "从 {root} 的 {source_state} 执行已选 {operation_id}。记录提交和未提交状态；核对本轮产物的路径、大小、内容指纹，区分旧产物。",
+    "instruction": "把当前版本打成可以交付的本地包。",
     "fields": "source{head,dirty,change_fingerprint}、command_exit、log_ref、artifacts[{path,bytes,digest}]"
   },
   "delivery.publish": {
-    "instruction": "核实 {artifact_id} 及其指纹，按已有操作向 {target_ref} 登记或发送 {version}；回读发布记录或渠道回执。",
+    "instruction": "把这个更新发布到选中的渠道。",
     "fields": "release_id、version、artifact_digest、channel、command_exit、receipt、log_ref、verdict"
   },
   "delivery.deploy": {
-    "instruction": "按照 {operation_id} 的输入类型使用 {source_state_or_artifact} 部署到 {target_ref}。需要先产包时调用打包步骤。记录实际输入、服务、目标与执行结果。",
+    "instruction": "把这个版本部署到选中的环境。",
     "fields": "delivery_id、input_kind、source_ref、artifact_digest、target、service_ids[]、expected_version、command_exit、log_ref"
   },
   "delivery.verify": {
-    "instruction": "独立读取 {delivery_id} 对应 {target_ref} 的实际服务版本，与 {expected_version} 比对。记录观测时间和证据，并更新服务器运行摘要。",
+    "instruction": "看看目标环境是否已经用上这个版本。",
     "fields": "delivery_id、target、command_exit、expected_version、observed_version、verdict"
   },
   "cleanup.plan": {
-    "instruction": "在 {selected_paths} 核对缓存、可重建依赖和旧构建。逐项检查当前使用及已知引用，记录路径指纹、预计收益和可重建依据；含疑似独有源码或依据不足的项列为待核对。",
+    "instruction": "看看这个目录里哪些东西可以清理。",
     "fields": "plan_id、scan_id、before_free_bytes、items[{id,path,fingerprint,bytes,kind,in_use,reference_evidence,rebuild_basis,eligible,reason}]"
   },
   "cleanup.apply": {
-    "instruction": "执行 {plan_id} 中的 {selected_ids}。逐项复查路径、内容、占用与引用；已变或转为在用就跳过。重测目录占用和所在卷剩余空间，报告每项实际结果。",
+    "instruction": "清理选中的内容，看看腾出了多少空间。",
     "fields": "items[{id,outcome,reason,before_bytes,after_bytes}]、directory_delta_bytes、volume_free_delta_bytes、measured_at"
   },
   "merge.inventory": {
-    "instruction": "以 {target_ref} 为目标，核对 {source_roots_and_refs}。枚举本地与已获取远程引用、所有选定工作树（含游离 HEAD）、stash 及普通副本。分别固定源、目标提交、索引与工作文件指纹。逐来源列出已读、未读、排除项及理由。",
+    "instruction": "看看哪些分支和工作树有改动。",
     "fields": "inventory_id、target_baseline、scope、sources[{id,kind,path_or_ref,oid,index_fingerprint,worktree_fingerprint,coverage}]、exclusions[]、gaps[]"
   },
   "merge.compare": {
-    "instruction": "对 {inventory_id} 逐来源对照目标。比较独有提交及其实际改动、HEAD 到索引、索引到工作区、未跟踪文件；检查 stash 保存的各层及其可能含有的未跟踪内容。对指定普通副本逐文件比较。列出新增、修改、删除、重命名和二进制差异。标记可能等价的改动并提供内容证据。",
+    "instruction": "看看每个来源有哪些独有的改动。",
     "fields": "ledger_id、inventory_id、items[{item_id,source_id,layer,change_kind,old_path,path,base_digest,source_digest,commit_oid,hunk_ref,equivalent_to,evidence_ref}]、gaps[]"
   },
   "merge.plan": {
-    "instruction": "按 {ledger_id}、{decisions} 与 {target_baseline} 给每个条目分派去向。列出整分支合并、挑选提交、按文件或差异块合入、原处保留、归档、明确舍弃及尚未决定项。指出目标已有改动、重叠片段和预期影响范围。",
+    "instruction": "列个合并方案，保留各处独有的改动。",
     "fields": "plan_id、revision、target_baseline、source_baselines[]、decisions[{item_id,method,destination,expected_effect,decision_ref}]、conflicts[]、undecided_ids[]"
   },
   "merge.apply": {
-    "instruction": "只执行 {plan_id}@{revision} 已选 {item_ids}。先核对目标分支、提交、索引、脏文件和相关源内容。基线变化则返回变化清单。保护未选择的目标改动；冲突时保留现场及已完成记录，给出冲突路径。继续时核对原任务与当前解决结果。从现有正式工作区执行。",
+    "instruction": "按确认的方案合并代码。",
     "fields": "attempt_id、plan_id、baseline_check、completed_ids[]、results[{item_id,action,outcome,target_ref,evidence_ref}]、conflicts[]、remaining_ids[]"
   },
   "merge.verify": {
-    "instruction": "以执行前 {ledger_id} 全量条目为分母，对 {attempt_id} 重新读取目标树、工作区和来源。核验每项去向及未选目标改动；比对来源有无新增、内容变化或未覆盖目录。每项未核对改动返回具体原因、建议去向和回读方法，等待用户确认。",
+    "instruction": "看看合并后有没有遗漏的改动。",
     "fields": "rows[{item_id,disposition,verified,evidence_ref,reason,recommendation{method,advice}}]、new_or_changed[]、unread_sources[]、conflicts[]、unmapped_ids[]、unexpected_target_changes[]、counts、scope_verdict"
   },
   "merge.retire": {
-    "instruction": "仅处理另外选定的 {source_ids} 和 {retirement_actions}。回读最近对账、当前引用与文件状态；检查仍须原处保留的项、来源新改动、独有历史及运行占用。归档先核验目的地。返回可执行预览；仅在收到该预览的明确确认时处理所选来源并复核。",
+    "instruction": "清理确认过的旧分支和工作树。",
     "fields": "mode、source_results[{id,eligible,blockers[],approved_action,outcome,after_state}]、evidence_refs[]"
   }
 }

@@ -1,9 +1,11 @@
+import {codexFailure} from './codex-error.mjs';
+import {projectPrompt} from './agent-prompt.mjs';
 import path from 'node:path';
 import {readFile,realpath,stat} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
-import {env,exec,executable} from './launch-plan.mjs';
+import {runCodex} from './codex-model.mjs';
 
-const prompt='只读查找当前项目自己的正式服务器 HTTP(S) 访问地址。检查 README 的完整说明、子项目文档、部署和反向代理配置、源代码中指向生产后端的默认地址。比如本地开发代理 target 的生产上游也可作为 API 地址。仅检查项目内普通文本，不读密钥、.env、备份和依赖，不联网、不运行项目、不修改文件。忽略本地端口、第三方服务、仓库和示例地址。返回每个正式网页或 API 入口一次，必须附带明确写有该 URL 的项目相对路径和准确的从 1 开始的行号，不附查询参数，不猜地址。没有可核对的地址时返回空数组。';
+const goal='找出这个项目正式上线的网页和 API 地址。';
 
 export async function verifiedAddresses(root,items){
   const rows=new Map();
@@ -30,12 +32,11 @@ export async function verifiedAddresses(root,items){
 
 export async function detectAddresses(root){
   if(await realpath(root)!==root)throw Error('项目目录已变化，请重新扫描。');
-  const bin=await executable('codex').catch(()=>{throw Error('找不到本机 Codex，请配置后重新检测。')});
+
   const schema=fileURLToPath(new URL('./address-schema.json',import.meta.url));
-  const result=exec(bin,['exec','--ephemeral','--skip-git-repo-check','--sandbox','read-only','--output-schema',schema,'-C',root,prompt],{cwd:root,env,timeout:120000,maxBuffer:4*1024*1024});
-  result.child.stdin.end();
+  const result=runCodex(['exec','--ephemeral','--skip-git-repo-check','--sandbox','read-only','--output-schema',schema,'-C',root,projectPrompt(root,goal)],{cwd:root,timeout:120000,maxBuffer:4*1024*1024});
   let data;
-  try{const {stdout}=await result;data=JSON.parse(stdout.trim())}catch(e){throw Error(e.killed?'Agent 查找超时，请重试。':'本机 Codex 未能完成检测，请检查登录和连接后重试。')}
+  try{const {stdout}=await result;data=JSON.parse(stdout.trim())}catch(e){throw codexFailure(e,e.killed?'Agent 查找超时，请重试。':'本机 Codex 未能完成检测，请检查登录和连接后重试。')}
   if(!Array.isArray(data.addresses))throw Error('Agent 的返回格式有误，请重试。');
   const addresses=await verifiedAddresses(root,data.addresses);
   return {at:new Date().toISOString(),addresses};

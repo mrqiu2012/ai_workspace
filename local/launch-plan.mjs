@@ -5,11 +5,10 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {readFile,readdir,realpath,stat,access} from 'node:fs/promises';
 import {constants} from 'node:fs';
-import {fileURLToPath} from 'node:url';
 import {excerpt} from './project-info.mjs';
 
 export const exec=promisify(execFile);
-export const env={...process.env,PATH:[path.dirname(process.execPath),process.env.PATH,path.join(os.homedir(),'.local/bin'),'/opt/homebrew/bin','/usr/local/bin','/usr/bin','/usr/sbin'].filter(Boolean).join(path.delimiter)};
+export const env={...process.env,PATH:[path.dirname(process.execPath),process.env.PATH,path.join(os.homedir(),'.local/bin'),path.join(os.homedir(),'bin'),'/opt/homebrew/bin','/usr/local/bin','/usr/bin','/usr/sbin'].filter(Boolean).join(path.delimiter)};
 export async function inside(root,relative){
   const actual=await realpath(path.resolve(root,relative));
   if(actual!==root && !actual.startsWith(root+path.sep))throw Error('路径已超出项目目录');
@@ -45,6 +44,13 @@ export async function nextPlan(root,items){
     const port=Number(source.match(/process\.env\.PORT\s*(?:\?\?|\|\|)\s*(\d+)/)?.[1]);
     if(port>0 && port<=65535)services.push({cwd:item.cwd,exe:process.execPath,args:[await inside(root,path.join(item.cwd,entry))],port,label:item.pkg.name});
   }
+  // Only redirect a client when its own configuration documents the local API origin.
+  const example=await excerpt(root,'.env.example');
+  for(const service of services){
+    const bindings=[...example.matchAll(/^(NEXT_PUBLIC_[A-Z0-9_]+)=["']?http:\/\/(?:localhost|127\.0\.0\.1):(\d+)[\/]?["']?[ \t]*\r?$/gm)]
+      .filter(match=>Number(match[2])===service.port).map(match=>match[1]);
+    if(bindings.length){service.alternatePort=true;service.clientOriginKeys=bindings}
+  }
   services.push({cwd,exe:process.execPath,args:[binary,'dev','--hostname','127.0.0.1','--port','{port}'],port:0,label:'Next.js 网页'});
   return services;
 }
@@ -72,29 +78,62 @@ export async function documentedPlan(root){
   }
   return null;
 }
-export const plannerPrompt='只读分析当前项目的 README、启动脚本、工作区和可用工具，规划本地 Web 服务的启动顺序。不要执行启动、安装、部署、读取密钥或改变文件。只返回 JSON 对象，services 数组每项含 cwd（相对目录）、command、args（字符串数组）、port（本地监听端口）、label。最后一个是浏览器入口；port 填实际端口整数，仅在能用 PORT 环境变量或参数中的 {port} 指定端口时填 0。使用回环地址。包管理器的 args 使用 ["run","dev"] 或项目声明的 start、serve 等本地脚本及必要端口参数；没有必要时不用附加参数。也可用 node 的本地入口、python 的本地服务入口、flask、uvicorn、streamlit。无法启动时返回空数组和中文 reason。';
-export async function agentPlan(root,lastFailure){
-  const instruction=lastFailure?plannerPrompt+' 上次本地启动未完成。根据以下执行结果重新检查端口、目录、脚本与本机依赖：'+String(lastFailure).slice(0,400):plannerPrompt;
-  const bin=await executable('codex').catch(()=>{throw Error('当前项目需要本机 Codex 分析启动方式，请安装或配置 Codex 后重试')});
-  let stdout;
-  try{
-    const schema=fileURLToPath(new URL('./launch-schema.json',import.meta.url));
-    const result=exec(bin,['exec','--ephemeral','--skip-git-repo-check','--sandbox','read-only','--output-schema',schema,'-C',root,instruction],{cwd:root,env,timeout:180000,maxBuffer:4*1024*1024});
-    result.child.stdin.end();
-    ({stdout}=await result);
-  }catch(err){throw Error(err.killed?'Codex 分析超时，请重试':'本机 Codex 未完成分析，请检查登录和连接后重试')}
-  const plan=JSON.parse(stdout.trim().replace(/^```(?:json)?\s*|\s*```$/g,''));
+// A PHP web server may expose only a verified web root below the project.
+async function phpService(root,dir,args,port){
+  const [serve,bind,flag,relative,router]=args;
+  const address=/^(?:127\.0\.0\.1|localhost):(\{port\}|[1-9]\d{0,4})$/.exec(bind||'');
+  if(serve!=='-S'||!address||flag!=='-t'||!relative||relative.startsWith('-')||args.length>5)
+    throw Error('PHP 方案需要回环地址和项目的网页目录');
+  if(address[1]!=='{port}'&&Number(address[1])!==port)throw Error('PHP 监听端口与方案不一致');
+  const docRoot=await inside(root,path.relative(root,path.resolve(dir,relative)));
+  if(docRoot===root||!(await stat(await inside(docRoot,'index.php'))).isFile())
+    throw Error('未核实 PHP 网页目录及其入口文件');
+  const launchArgs=['-S','127.0.0.1:{port}','-t',docRoot];
+  if(router){
+    const file=await inside(root,path.relative(root,path.resolve(dir,router)));
+    if(!file.endsWith('.php')||!(await stat(file)).isFile())throw Error('PHP 路由文件无法核实');
+    launchArgs.push(file);
+  }
+  return {cwd:path.relative(root,dir)||'.',exe:await executable('php'),args:launchArgs,port,label:'PHP 本地服务'};
+}
+
+export async function documentedPhpPlan(root){
+  const doc=await excerpt(root,'README.md');
+  const commands=[...doc.matchAll(/^\s*php[ \t]+-S[ \t]+(?:localhost|127\.0\.0\.1):\d{1,5}[ \t]+-t[ \t]+([\w./-]+)[ \t]*\r?$/gm)];
+  const roots=[...new Set(commands.map(match=>match[1]))];
+  if(roots.length!==1)return null;
+  return [await phpService(root,root,['-S','127.0.0.1:{port}','-t',roots[0]],0)];
+}
+export async function validateServices(root,plan){
   if(!Array.isArray(plan.services)||!plan.services.length||plan.services.length>8)throw Error(String(plan.reason||'未找到可核验的本地网页入口').slice(0,400));
   const list=[];
   for(const s of plan.services){
     const dir=await inside(root,s.cwd||'.');
-    let args=s.args;const tool=s.command;
+    let args=s.args,tool=s.command,explicitPython;
+    const venvBins=[dir,root].flatMap(base=>['.venv','venv'].map(v=>path.join(base,v,process.platform==='win32'?'Scripts':'bin')));
+    if(typeof tool==='string' && tool!==path.basename(tool)){
+      const file=path.resolve(dir,tool),bin=path.dirname(file);
+      const pythonName=path.basename(file,process.platform==='win32'?'.exe':'');
+      if(venvBins.includes(bin) && ['python','python3'].includes(pythonName)){
+        // A venv interpreter often links to the system Python. Spawn the venv path itself.
+        await inside(root,bin);
+        const config=await inside(root,path.join(bin,'..','pyvenv.cfg')).catch(()=>null);
+        if(!config || !(await stat(config)).isFile())throw Error('未找到项目 Python 虚拟环境配置');
+        if(!(await stat(file).catch(()=>null))?.isFile())throw Error('项目虚拟环境缺少 Python 解释器');
+        await access(file,constants.X_OK);
+        explicitPython=file;
+        tool=pythonName;
+      }
+    }
     if(!Array.isArray(args)||!args.every(a=>typeof a==='string'&&a.length<300)||!Number.isInteger(s.port)||s.port<0||s.port>65535)throw Error('Agent 返回的启动参数不完整');
     if(['npm','pnpm','yarn'].includes(tool)){
       if((tool==='npm'&&args[0]==='start')||(tool!=='npm'&&/^(dev|start|serve)(:[\w-]+)?$/.test(args[0])))args=['run',...args];
       const extra=args.slice(2);
       if(extra[0]==='--')extra.shift();
-      if(extra.some(a=>!['--host','--hostname','-H','--port','-p','127.0.0.1','localhost','{port}'].includes(a)&&!/^\d{1,5}$/.test(a)) || args[0]!=='run'|| !/^(dev|start|serve)(:[\w-]+)?$/.test(args[1])||!(await manifest(dir)).scripts?.[args[1]])throw Error('未找到项目声明的本地启动脚本');
+      if(extra.some(a=>!['--host','--hostname','-H','--port','-p','--strictPort','127.0.0.1','localhost','{port}'].includes(a)&&!/^\d{1,5}$/.test(a)) || args[0]!=='run'|| !/^(dev|start|serve)(:[\w-]+)?$/.test(args[1])||!(await manifest(dir)).scripts?.[args[1]])throw Error('未找到项目声明的本地启动脚本');
+    }else if(tool==='php'){
+      list.push(await phpService(root,dir,args,s.port));
+      continue;
     }else if(['node','python','python3'].includes(tool)){
       const pythonModule=tool!=='node' && args[0]==='-m' && ['uvicorn','flask','streamlit','http.server'].includes(args[1]);
       if(!pythonModule){
@@ -102,19 +141,40 @@ export async function agentPlan(root,lastFailure){
         await inside(root,path.relative(root,path.resolve(dir,args[0])));
       }
     }else if(!['flask','uvicorn','streamlit'].includes(tool))throw Error('本机执行器尚未支持该启动工具：'+tool);
-    const venv=['python','python3','flask','uvicorn','streamlit'].includes(tool)?[dir,root].flatMap(base=>['.venv','venv'].map(v=>path.join(base,v,process.platform==='win32'?'Scripts':'bin'))):[];
-    list.push({exe:tool==='node'?process.execPath:await executable(tool,venv),args,cwd:path.relative(root,dir)||'.',port:s.port,label:String(s.label||tool)});
+    const venv=['python','python3','flask','uvicorn','streamlit'].includes(tool)?venvBins:[];
+    list.push({exe:explicitPython||(tool==='node'?process.execPath:await executable(tool,venv)),args,cwd:path.relative(root,dir)||'.',port:s.port,label:String(s.label||tool)});
   }
   return list;
 }
 export async function executable(name,preferred=[]){
-  const dirs=[...preferred,...env.PATH.split(path.delimiter)];
+  const dirs=[...preferred];
+  if(name==='codex'){
+    // Finder launches do not inherit the interactive shell's CLI installation paths.
+    dirs.push(...(process.env.PATH||'').split(path.delimiter).filter(Boolean));
+    dirs.push(path.join(process.env.CODEX_HOME||path.join(os.homedir(),'.codex'),'packages','standalone','current','bin'));
+  }
+  dirs.push(...env.PATH.split(path.delimiter));
+  if(name==='codex'&&process.platform==='darwin'){
+    for(const apps of [path.join(os.homedir(),'Applications'),'/Applications']){
+      for(const app of ['Codex.app','ChatGPT.app']){
+        const resources=path.join(apps,app,'Contents','Resources');
+        dirs.push(path.join(resources,'codex-cli','bin'),resources);
+      }
+    }
+  }
   if(process.env.NVM_BIN)dirs.push(process.env.NVM_BIN);
+  if(['npm','pnpm','yarn'].includes(name)){
+    const versions=path.join(process.env.NVM_DIR||path.join(os.homedir(),'.nvm'),'versions','node');
+    const installed=await readdir(versions).catch(()=>[]);
+    dirs.push(...installed.filter(v=>/^v\d+\.\d+\.\d+$/.test(v))
+      .sort((a,b)=>b.localeCompare(a,'en',{numeric:true})).map(v=>path.join(versions,v,'bin')));
+  }
   for(const dir of dirs){
     for(const suffix of process.platform==='win32'?['.exe','.cmd','']:['']){
       const file=path.join(dir,name+suffix);
       try{await access(file,constants.X_OK);if((await stat(file)).isFile())return file}catch{}
     }
   }
+  if(name==='codex')throw Error('工作台找不到 Codex CLI。请安装 Codex CLI，确认在终端运行 codex --version 能看到版本号，再重新打开工作台。');
   throw Error('找不到本机工具 '+name);
 }

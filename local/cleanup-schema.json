@@ -3,8 +3,8 @@
   "properties": {
     "items": {"type":"array","items":{
       "type":"object","additionalProperties":false,
-      "properties":{"id":{"type":"integer"},"advice":{"type":"string","enum":["清理","复核","保留"]},"reason":{"type":"string"}},
-      "required":["id","advice","reason"]
+      "properties":{"id":{"type":"integer","description":"对应 measured 中的条目编号"},"relativePath":{"type":["string","null"],"description":"相对于该条目的子路径，条目本身为 null"},"advice":{"type":"string","enum":["清理","复核","保留"]},"reason":{"type":"string"},"recovery":{"type":["string","null"],"description":"可清理项经核实的恢复依据，其他项为 null"}},
+      "required":["id","relativePath","advice","reason","recovery"]
     }}
   },
   "required":["items"]

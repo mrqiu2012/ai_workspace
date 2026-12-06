@@ -1,7 +1,7 @@
 import { readFile, readdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import { collectionName, describe, excludedRoot } from './project-info.mjs';
+import { collectionName, describe, excludedRoot, temporaryHint } from './project-info.mjs';
 import { mediaLibrary, mediaGroup, sharedMedia, articleShelf, articleDrafts, episodeFolders, softwareType, groupIssues } from './categories.mjs';
 import { localizeDescriptions } from './chinese-descriptions.mjs';
 import { createHash } from 'node:crypto';
@@ -10,16 +10,35 @@ const ignored = new Set(['node_modules', 'vendor', 'dist', 'build', 'target', 'c
 const markers = ['.git', 'package.json', 'index.html', 'pyproject.toml', 'requirements.txt', 'go.mod', 'Cargo.toml', 'pom.xml', 'project.godot'];
 export const projectId = root => createHash('sha256').update(process.platform === 'win32' ? root.toLowerCase() : root).digest('hex').slice(0, 24);
 
-export async function inspect(root, files) {
+async function viteEntry(root,dir,pkg){
+  if(!['dev','start'].some(key=>pkg?.scripts?.[key]?.trim()==='vite'))return false;
+  const binary=path.join(root,dir,'node_modules/vite/dist/node/index.js');
+  return (await stat(binary).catch(()=>null))?.isFile()===true;
+}
+
+async function childWebRoot(root,files,identity){
+  const sourceDir=path.dirname(identity.descriptionSource||'.');
+  const folders=files.filter(e=>e.isDirectory()&&!excludedRoot(e.name)&&!e.name.startsWith('.'));
+  const preferred=folders.find(e=>e.name===sourceDir);
+  const candidates=preferred?[preferred]:folders.filter(e=>/^(?:.*[-_])?(?:web|frontend|pc)$/i.test(e.name));
+  const matches=[];
+  for(const {name} of candidates){
+    const pkg=await readFile(path.join(root,name,'package.json'),'utf8').then(JSON.parse).catch(()=>null);
+    if(await viteEntry(root,name,pkg)&&(await stat(path.join(root,name,'index.html')).catch(()=>null))?.isFile())matches.push(name);
+  }
+  return matches.length===1?matches[0]:null;
+}
+
+export async function inspect(root, files, reviewed) {
   files ??= await readdir(root,{withFileTypes:true});
   const entries = new Set(files.map(file=>file.name));
   let adapter = null, reason = '尚未识别可启动的 Web 服务';
   if (entries.has('package.json')) {
     try {
       const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
-      if (['dev', 'start'].some(key => pkg.scripts?.[key]?.trim() === 'vite')) {
-        const installed = await stat(path.join(root, 'node_modules/vite/dist/node/index.js')).catch(() => null);
-        if (installed?.isFile()) adapter = 'vite';
+      if (pkg.localWorkbench === true) adapter = 'workbench';
+      else if (['dev', 'start'].some(key => pkg.scripts?.[key]?.trim() === 'vite')) {
+        if (await viteEntry(root,'.',pkg)) adapter = 'vite';
         else reason = '已识别 Vite，请先在项目中安装其依赖';
       } else if (/^next dev(?:\s|$)/.test(pkg.scripts?.dev||'')) adapter='next';
       else reason = '运行时由本机 Agent 分析项目脚本';
@@ -27,11 +46,19 @@ export async function inspect(root, files) {
   } else if (entries.has('index.html') && !markers.slice(3).some(name => entries.has(name)) && !files.some(file=>/\.php$|^(?:app|main|server)\.(?:py|js|mjs)$/i.test(file.name))) {
     adapter = 'static';
   }
-  const identity=await describe(root,files);
-  return { identity, type:identity?softwareType(root,[...entries],identity.description):null, boundary:markers.some(name=>entries.has(name)), adapter, reason:adapter?'':reason };
+  let identity=await describe(root,files);
+  if(reviewed?.catalogCategory==='临时项目' && reviewed.entry && files.some(f=>f.isFile() && f.name===reviewed.entry)){
+    const directPage=/\.html?$/i.test(reviewed.entry) && !entries.has('package.json');
+    identity={...identity,chineseName:reviewed.chineseName,description:reviewed.description,descriptionSource:reviewed.entry,
+      catalogCategory:reviewed.catalogCategory,temporaryKind:reviewed.temporaryKind,...(directPage?{staticPage:reviewed.entry}:{})};
+  }
+  if(identity?.staticPage)adapter='static';
+  const runtimeDir=identity&&!adapter&&!entries.has('package.json')?await childWebRoot(root,files,identity):null;
+  if(runtimeDir)adapter='vite';
+  return { identity, runtimeDir, type:identity?softwareType(root,[...entries],identity.description):null, boundary:markers.some(name=>entries.has(name)), adapter, reason:adapter?'':reason };
 }
 
-async function registered(home) {
+export async function registered(home) {
   const roots = new Set();
   let available = false;
   try {
@@ -56,7 +83,7 @@ async function registered(home) {
   return { roots: [...roots], available };
 }
 
-async function mainTree(root) {
+export async function mainTree(root) {
   try {
     const link = await readFile(path.join(root, '.git'), 'utf8');
     if (!link.startsWith('gitdir: ')) return root;
@@ -72,9 +99,9 @@ export async function discover(manual, codexDirectory=process.env.CODEX_HOME || 
   async function visit(input, source, depth, visited, budget, library=null) {
     let root;
     try {
-      if (visited.has(input) || excludedRoot(input)) return;
+      if (visited.has(input) || excludedRoot(input,true)) return;
       root = await realpath(input);
-      if (visited.has(root) || excludedRoot(root)) return;
+      if (visited.has(root) || excludedRoot(root,true)) return;
       visited.add(root);
       if (++budget.count > 400) { budget.limited = true; return; }
       const name=path.basename(root);
@@ -123,13 +150,21 @@ export async function discover(manual, codexDirectory=process.env.CODEX_HOME || 
       }
       owner=parent;
     }
-    return visit(absolute,source,depth,new Set(),budget);
+    // An explicitly registered test or example folder inside a real repository is not a separate project.
+    let ancestor=path.dirname(absolute);
+    while(ancestor!==path.dirname(ancestor)){
+      const relative=path.relative(ancestor,absolute).split(path.sep);
+      if(relative.some(part=>/^(?:tests?|examples?|demos?|samples?|fixtures?)$/i.test(part))
+        && (await Promise.all(['.git','package.json','pyproject.toml','go.mod','Cargo.toml'].map(file=>stat(path.join(ancestor,file)).catch(()=>null)))).some(Boolean))return;
+      ancestor=path.dirname(ancestor);
+    }
+    return visit(absolute,source,Math.max(depth,temporaryHint(path.basename(absolute))?1:0),new Set(),budget);
   }
   for (const root of codex.roots) await fromSource(root,'Codex',collectionName(path.basename(root)) || /游戏$|^games$/i.test(path.basename(root))?1:0,{count:0});
   for (const root of manual) {
     const budget = { count: 0 };
     await fromSource(root,'指定目录',3,budget);
-    if (budget.limited) gaps.push({ path: root, reason: '达到 400 个目录的扫描上限，可补充更具体的目录' });
+    if (budget.limited) gaps.push({ path: root, reason: '达到单次扫描 400 个目录的上限' });
   }
   const projects=[...found.values(),...groupIssues(issues,projectId)].sort((a,b)=>a.name.localeCompare(b.name));
   await localizeDescriptions(projects);

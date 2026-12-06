@@ -6,7 +6,7 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {mkdtemp,writeFile,rm,readFile,realpath} from 'node:fs/promises';
 import {env as processEnv} from '../local/launch-plan.mjs';
-import {commitPlan,commitVersion} from '../local/git-commit.mjs';
+import {commitPlan,commitVersion,gitChanges,gitFileDiff} from '../local/git-commit.mjs';
 
 test('概览提交覆盖首次提交、部分暂存、过期预览和钩子拒绝',async t=>{
   const root=await realpath(fileURLToPath(new URL('../',import.meta.url)));
@@ -36,6 +36,14 @@ test('概览提交覆盖首次提交、部分暂存、过期预览和钩子拒�
   await writeFile(path.join(root,b),'新增');
   const staged=await commitPlan(root);
   assert.equal(staged.mode,'staged');assert.deepEqual(staged.files.map(f=>f.path),[a]);
+  const view=await gitChanges(root);
+  assert.equal(view.commits[0].subject,'保存首版');
+  assert.deepEqual(view.files.map(f=>f.path),[a,b]);
+  const diff=await gitFileDiff(root,a);
+  assert.deepEqual(diff.parts.map(p=>p.label),['已暂存','未暂存']);
+  assert.match(diff.parts[1].text,/继续编辑/);
+  assert.match((await gitFileDiff(root,b)).parts[0].text,/新增/);
+  await assert.rejects(gitFileDiff(root,'../outside'),/文件变更已更新/);
   await commitVersion(root,{token:staged.token,message:'保存暂存版'});
   assert.equal(git('show','HEAD:'+a),'暂存版');
   assert.equal(await readFile(path.join(root,a),'utf8'),'继续编辑');

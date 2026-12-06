@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 
+export const homeCategories = ['应用', '游戏', '临时项目'];
 export const projects = [
-  {id:'flow',name:'FlowOps',type:'应用',status:'部署待验证',path:'~/Desktop/code/FlowOps'},
+  {id:'flow',name:'番茄FlowOps后台管理',type:'应用',status:'部署待验证',path:'~/Desktop/code/FlowOps'},
   {id:'quiz',name:'刷题喵',type:'应用',status:'已打包',path:'~/Desktop/code/myproject/quiz'},
   {id:'word',name:'词斗擂台',type:'游戏',status:'技能参数待试玩'},
   {id:'door',name:'今晚谁来敲门',type:'游戏',status:'关卡调整中'},

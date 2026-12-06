@@ -93,6 +93,12 @@ async function iconAt(root,base) {
       if(name){const icon=await fileIcon(root,path.join(base,folder,name));if(icon)return icon;}
     }
   }
+  // Electron Packager accepts an extensionless icon stem and selects the platform file.
+  // Use the browser-readable brand asset alongside the native macOS icon.
+  for(const name of ['brand.png','brand.svg','brand.ico','icon.png','icon.ico']){
+    const icon=await fileIcon(root,path.join(base,'icons',name));
+    if(icon)return icon;
+  }
   return null;
 }
 export async function projectIcon(project) {

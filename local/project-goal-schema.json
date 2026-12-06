@@ -1,0 +1,11 @@
+{
+  "type":"object",
+  "properties":{
+    "status":{"type":"string","enum":["已核对","已执行并核验","部分完成","需要用户输入"]},
+    "summary":{"type":"string"},
+    "evidence":{"type":"array","items":{"type":"object","properties":{"file":{"type":"string"},"observed":{"type":"string"}},"required":["file","observed"],"additionalProperties":false}},
+    "next":{"type":"string"}
+  },
+  "required":["status","summary","evidence","next"],
+  "additionalProperties":false
+}

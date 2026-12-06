@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "properties": {
+    "summary": {"type": "string", "description": "本次构建和核验的简短结果"},
+    "files": {
+      "type": "array",
+      "description": "本次成功交付的实际文件，相对于项目上下文 outputDirectory 的路径。主包在前，可附校验文件。失败时返回空数组。",
+      "items": {"type": "string", "description": "一个已落盘的文件路径，保留原始文件名，不附说明、Markdown 或链接"}
+    }
+  },
+  "required": ["summary", "files"],
+  "additionalProperties": false
+}

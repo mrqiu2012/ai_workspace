@@ -1,6 +1,7 @@
+import {projectPrompt} from '../../local/agent-prompt.mjs';
 import {scanDelivery,artifactKind} from './deliveryScan';
 import prompts from './prompts.json';
-import {MIB,branch,oldTree,revision,initialState,disk,git,localService,remoteService,cleanTargets} from './fixtures';
+import {MIB,revision,initialState,disk,git,localService,remoteService,cleanTargets} from './fixtures';
 import {audit,mergeAction} from './merge';
 
 export const labels={
@@ -8,19 +9,13 @@ export const labels={
  'delivery.discover':'发现交付操作','delivery.build':'打包并回读产物','delivery.publish':'发布并核对渠道回执','delivery.deploy':'部署到目标环境','delivery.verify':'核验目标版本',
  'cleanup.plan':'分析清理候选','cleanup.apply':'按清单清理并复测','merge.inventory':'盘点代码来源','merge.compare':'比较独有代码','merge.plan':'预览合并计划','merge.apply':'执行选中改动','merge.verify':'核对遗漏','merge.retire':'整理旧来源'
 };
-function promptFor(p,s,action,a,id){
- const template=prompts[action];
- const def={root:p.path,repo:p.path,path:p.path,depth:2,baseline_id:'demo-previous',project_paths:[p.path,oldTree(p)],service_ids:['web'],target_ref:a.env||'master',source_roots_and_refs:a.source_ids||s.merge.scope||[],inventory_id:s.merge.inventory,ledger_id:s.merge.ledgerId,target_baseline:revision(s),attempt_id:a.attempt_id,source_state:revision(s),source_state_or_artifact:a.artifact_id||revision(s),operation_id:action,selected_paths:[p.path],retirement_actions:['预览或整理旧来源'],source_ids:[branch],revision:s.merge.plan?.revision,item_ids:s.merge.plan?.decisions.map(d=>d.item_id),...a};
- const instruction=template.instruction.replace(/\{(\w+)\}/g,(_,key)=>JSON.stringify(def[key]??'未指定'));
- return ['任务 '+id+' · '+action,'项目 '+p.name+' · 正式工作区 '+p.path,'模式：本机 Agent 模拟，仅操作当前项目的浏览器样例。','输入参数：'+JSON.stringify(a),instruction,'输出 data：'+template.fields,'附检查时间、证据和未覆盖项；写入前核对对象和基线。'].join('\n');
-}
 function taskEvent(id,seq,phase,message,at=new Date().toISOString()){
  return {task_id:id,seq,phase,message,observed_at:at};
 }
 export function newTask(p,s,action,params={}){
  const id=crypto.randomUUID();
  const at=new Date().toISOString();
- return {id,action,params,at,prompt:promptFor(p,s,action,params,id),events:[
+ return {id,action,params,at,prompt:projectPrompt({name:p.name,root:p.path,selection:params},prompts[action].instruction),events:[
   taskEvent(id,1,'queued','收到页面请求 · '+labels[action],at),
   taskEvent(id,2,'prompt_ready','提示词已填入项目、范围与参数',at)
  ]};

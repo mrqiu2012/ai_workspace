@@ -1,8 +1,10 @@
 import path from 'node:path';
-import {lstat,readdir,realpath,unlink} from 'node:fs/promises';
+import {lstat,readdir,realpath} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {packages,documentedPlan,inside,exec,env,executable} from './launch-plan.mjs';
+import {discoverReleases,publishRelease} from './release-agent.mjs';
 import {inspect} from './discovery.mjs';
+import {inspectTarget,removeTarget} from './cleanup-target.mjs';
 import {analyzeCleanup} from './cleanup-agent.mjs';
 import {serverAddresses} from './server-addresses.mjs';
 import {localizeDescriptions} from './chinese-descriptions.mjs';
@@ -77,13 +79,13 @@ export async function initRepository(root){
 }
 export async function delivery(root){
   const [main]=await packages(root),scripts=main?.pkg.scripts||{};
-  const defs=[['build','打包构建'],['package','生成安装包'],['package:local','生成本机安装包'],['deploy','部署服务端'],['publish:client','发布客户端更新'],['release:client','发布客户端更新']];
+  const defs=[['build','打包构建'],['package','生成安装包'],['package:local','生成本机安装包'],['deploy','部署服务端'],['deploy:server','部署服务端'],['deploy:production','部署正式环境'],['publish:client','发布客户端更新'],['release:client','发布客户端更新']];
   const ops=defs.filter(([key])=>Object.hasOwn(scripts,key)).map(([key,label])=>({key,label,command:scripts[key]}));
   const deployFiles=(await readdir(path.join(root,'deploy')).catch(()=>[])).filter(n=>/\.(service|conf|ya?ml|sh)$/i.test(n));
   const server=await serverAddresses(root,deployFiles);
   return {ops,deployFiles,server};
 }
-export async function details(p){
+export async function details(p,cached){
   if(await realpath(p.path)!==p.path)throw Error('项目目录已移动，请重新发现项目');
   if(p.type==='自媒体'){
     const {discover}=await import('./discovery.mjs');
@@ -92,7 +94,14 @@ export async function details(p){
     if(!issue)throw Error('本期制作材料或归属已变化，请返回首页重新扫描');
     return {project:{...p,...issue,coverUrl:p.coverUrl,sources:p.sources},at:stamp()};
   }
-  const [info,usage,gitState,release]=await Promise.all([inspect(p.path),disk(p.path),gitInfo(p.path).catch(()=>({available:false,reason:'Git 信息读取失败'})),delivery(p.path)]);
+  if(cached){
+    const {identity}=await inspect(p.path,undefined,p);
+    if(!identity)throw Error('未能重新确认项目资料');
+    const project={...cached.project,...identity};
+    await localizeDescriptions([project]);
+    return {...cached,project};
+  }
+  const [info,usage,gitState,release]=await Promise.all([inspect(p.path,undefined,p),disk(p.path),gitInfo(p.path).catch(()=>({available:false,reason:'Git 信息读取失败'})),delivery(p.path)]);
   if(!info.identity)throw Error('未能重新确认项目说明和目录，请返回首页重新扫描');
   const items=await packages(p.path);
   const next=items.some(item=>/^next dev(?:\s|$)/.test(item.pkg.scripts?.dev||''));
@@ -100,71 +109,116 @@ export async function details(p){
   const documented=adapter?null:await documentedPlan(p.path);
   const project={...p,...info.identity,adapter,launchLabel:documented?.[0]?.label,reason:info.reason};
   await localizeDescriptions([project]);
-  return {project,disk:usage,git:gitState,delivery:release,at:stamp(),prompt:'只读扫描当前项目的说明、目录占用、分支和工作树、运行入口及交付脚本，返回本次实测结果。'};
+  return {project,disk:usage,git:gitState,delivery:release,at:stamp()};
 }
 const plans=new Map();
 function remember(root,kind,data){
   for(const [id,p] of plans)if(p.expires<Date.now())plans.delete(id);
   const id=randomUUID();plans.set(id,{root,kind,data,expires:Date.now()+900000});return id;
 }
+export function cleanupPlanExpiry(root,id){
+  const plan=plans.get(id);
+  return plan?.root===root&&plan.kind==='clean'&&plan.expires>Date.now()?plan.expires:null;
+}
 function consume(root,kind,id){
   const p=plans.get(id);
   if(!p||p.root!==root||p.kind!==kind||p.expires<Date.now())throw Error('方案已失效，请重新检测');
   plans.delete(id);return p.data;
 }
+export async function prepareRelease(root){
+  const {summary,targets}=await discoverReleases(root);
+  return {summary,targets:targets.map(target=>({...target,id:remember(root,'release',target)}))};
+}
+export async function confirmRelease(root,id){
+  const target=consume(root,'release',id);
+  let receipt;
+  try{receipt=await publishRelease(root,target)}
+  catch(e){receipt={outcome:'待核验',brief:'尚未取得目标端回执',verification:e.message}}
+  return {...receipt,key:target.label,at:stamp(),destination:target.destination};
+}
 function safeScope(scope){
   return !scope.split(/[\\/]/).some(n=>['.git','node_modules','vendor'].includes(n));
 }
 const cacheName=name=>['.DS_Store','.eslintcache'].includes(name);
-async function cleanupFile(dir,name){
-  if(!cacheName(name))return null;
-  const file=path.join(dir,name);
-  if(await realpath(file).catch(()=>null)!==file)return null;
-  const info=await lstat(file).catch(()=>null);
-  if(!info?.isFile()||info.nlink!==1)return null;
-  try{
-    // Evaluate tracking in the owning directory, which may be a nested repository.
-    await git(dir,'rev-parse','--git-dir');
-    const tracked=await git(dir,'ls-files','--cached','--',name);
-    if(tracked)return null;
-  }catch(e){if(!/not a git repository/i.test(e.stderr||''))return null}
-  return {ino:info.ino,dev:info.dev,mtime:info.mtimeMs,ctime:info.ctimeMs,bytes:info.blocks==null?info.size:info.blocks*512};
-}
 export async function cleanPlan(root,scope='.',analyze=analyzeCleanup){
   const dir=await inside(root,scope);
   scope=path.relative(root,dir)||'.';
   const usage=await disk(root,scope);
-  const candidates=usage.rows.filter((r,i)=>i<24||cacheName(r.name));
-  const report=await analyze(dir,scope,candidates);
-  const rows=[],seen=new Set();
+  const sample=rows=>rows.filter((r,i)=>i<24||cacheName(r.name));
+  const candidates=sample(usage.rows);
+  const pending=candidates.filter(r=>r.directory);
+  let expanded=0,partial=usage.partial;
+  while(pending.length&&expanded<6){
+    pending.sort((a,b)=>(b.bytes||0)-(a.bytes||0));
+    const row=pending.shift();
+    if(row.bytes<16*1024*1024||!safeScope(row.path)||/^(?:pg|pgdata|postgres|databases?)$/i.test(row.name))continue;
+    const relative=path.relative(dir,path.join(root,row.path));
+    if(relative.split(path.sep).length>2)continue;
+    expanded++;
+    try{
+      const nested=await disk(root,row.path);
+      partial||=nested.partial;
+      const children=sample(nested.rows);
+      candidates.push(...children);
+      pending.push(...children.filter(r=>r.directory));
+    }catch{partial=true}
+  }
+  const report=await analyze(dir,scope,candidates,root);
+  const rows=[],seen=new Set(),proofs=new Map();
   for(const item of report.items.slice(0,24)){
-    if(!Number.isInteger(item.id)||!candidates[item.id]||seen.has(item.id)||!['清理','保留','复核'].includes(item.advice)||typeof item.reason!=='string'||!item.reason.trim())continue;
-    seen.add(item.id);
-    const r=candidates[item.id];
-    const proof=item.advice==='清理'&&safeScope(scope)&&cacheName(r.name)?await cleanupFile(dir,r.name):null;
-    const advice=item.advice==='清理'&&!proof?'复核':item.advice;
-    const reason=item.reason.slice(0,400)+(item.advice==='清理'&&!proof?'；此项需要人工核对，不在本次清理范围内。':'');
-    rows.push({path:r.path,bytes:r.bytes,...proof,clean:Boolean(proof),advice,reason});
+    if(!Number.isInteger(item.id)||!candidates[item.id]||!['清理','保留','复核'].includes(item.advice)||typeof item.reason!=='string'||!item.reason.trim())continue;
+    let r=candidates[item.id];
+    if(item.relativePath!=null){
+      const sub=item.relativePath;
+      if(!r.directory||typeof sub!=='string'||!sub||path.isAbsolute(sub)||sub.split(/[\\/]/).some(part=>!part||part==='.'||part==='..'))continue;
+      const file=path.resolve(root,r.path,sub);
+      if(!file.startsWith(path.join(root,r.path)+path.sep)||await realpath(file).catch(()=>null)!==file)continue;
+      const info=await lstat(file).catch(()=>null);
+      if(!info||(!info.isDirectory()&&!info.isFile()))continue;
+      const rel=path.relative(root,file);
+      r={path:rel,name:path.basename(file),directory:info.isDirectory(),bytes:info.isDirectory()?(await disk(root,rel)).total:(info.blocks==null?info.size:info.blocks*512)};
+    }
+    if(seen.has(r.path))continue;
+    seen.add(r.path);
+    let advice=item.advice, reason=item.reason.slice(0,800);
+    if(advice==='清理'){
+      try{
+        if(!cacheName(r.name)&&!item.recovery?.trim())throw Error('尚未核实恢复方式');
+        const proof=await inspectTarget(root,r.path,git);
+        proofs.set(r.path,proof.entries);
+        r={...r,bytes:proof.bytes};
+      }catch(e){advice='复核';reason=e.code?'无法核实目标（'+e.code+'）':e.message}
+    }
+    rows.push({path:r.path,bytes:r.bytes,clean:advice==='清理',advice,reason});
+  }
+  // Never include a retained descendant in a parent deletion, or count nested clean items twice.
+  for(const row of rows.filter(r=>r.clean).sort((a,b)=>b.path.length-a.path.length)){
+    if(rows.some(child=>child.path.startsWith(row.path+path.sep)&&!child.clean)){
+      Object.assign(row,{advice:'复核',clean:false,reason:'目录中包含需要保留或复核的项目'});
+    }
+  }
+  const selected=rows.filter(r=>r.clean);
+  for(let i=rows.length-1;i>=0;i--){
+    if(rows[i].clean&&selected.some(parent=>rows[i].path.startsWith(parent.path+path.sep)))rows.splice(i,1);
   }
   if(candidates.length&&!rows.length)throw Error('Codex 返回的路径未通过核对，请重新检测。');
-  rows.sort((a,b)=>Number(b.clean)-Number(a.clean));
-  const id=rows.some(r=>r.clean)?remember(root,'clean',{scope,rows}):null;
-  return {scope,rows,id,agent:'本机 Codex',at:report.at,prompt:report.prompt,reason:'已分析 '+rows.length+' 项。'+(usage.partial?'部分路径占用未能完整测量。':'')};
+  const priority=r=>r.clean?0:r.advice==='复核'?1:2;
+  rows.sort((a,b)=>priority(a)-priority(b));
+  const id=rows.some(r=>r.clean)?remember(root,'clean',{scope,rows,proofs}):null;
+  return {scope,rows,id,expires:cleanupPlanExpiry(root,id),agent:'本机 Codex',at:report.at,prompt:report.prompt,reason:'已核对 '+rows.length+' 项建议，测量范围含 '+expanded+' 个展开的子目录。'+(partial?'部分路径占用未能完整测量。':'')};
 }
 export async function clean(root,id){
-  const {scope,rows}=consume(root,'clean',id);
-  const dir=path.resolve(root,scope),done=[],skipped=[];
-  for(const r of rows.filter(row=>row.clean)){
+  const {rows,scope,proofs}=consume(root,'clean',id);
+  const before=await disk(root,scope);
+  const done=[],skipped=[];
+  for(const row of rows.filter(r=>r.clean)){
     try{
-      const name=path.basename(r.path);
-      const now=await cleanupFile(dir,name);
-      if(!now||['ino','dev','mtime','ctime','bytes'].some(key=>now[key]!==r[key])){
-        skipped.push({path:r.path,reason:'文件归属、内容或 Git 状态已变化'});continue;
-      }
-      await unlink(path.join(dir,name));done.push(r);
-    }catch{skipped.push({path:r.path,reason:'文件无法清理'})}
+      await removeTarget(root,row,proofs.get(row.path),git);
+      done.push(row);
+    }catch(e){skipped.push({path:row.path,reason:e.code?'执行时无法访问（'+e.code+'）':e.message})}
   }
-  return {done,skipped};
+  const usage=await disk(root,scope);
+  return {done,skipped,usage,reduced:before.partial||usage.partial?null:before.total-usage.total};
 }
 export async function review(root,apply=false){
   const info=await gitInfo(root),pending=[],integrated=[],eligible=[];
@@ -219,7 +273,25 @@ export async function deliver(root,key){
   const pkg=(await packages(root))[0].pkg;
   const manager=pkg.packageManager?.split('@')[0] || ((await readdir(root)).includes('pnpm-lock.yaml')?'pnpm':(await readdir(root)).includes('yarn.lock')?'yarn':'npm');
   if(!['npm','pnpm','yarn'].includes(manager))throw Error('尚未接入该项目的包管理器');
-  try{await exec(await executable(manager),['run',key],{cwd:root,env,timeout:600000,maxBuffer:8*1024*1024})}
+  let stdout;
+  try{({stdout}=await exec(await executable(manager),['run',key],{cwd:root,env,timeout:600000,maxBuffer:8*1024*1024}))}
   catch(e){throw Error(e.message?.startsWith('找不到')?e.message:'交付脚本执行失败，退出码 '+(e.code??'未知'))}
+  if(key.startsWith('deploy')){
+    const marker=stdout.split(/\r?\n/).findLast(line=>line.startsWith('WORKBENCH_DEPLOY_RESULT='));
+    if(marker){
+      let proof;
+      try{proof=JSON.parse(marker.slice('WORKBENCH_DEPLOY_RESULT='.length))}catch{}
+      const trusted=d.server?.addresses.find(s=>s.url===proof?.url);
+      if(trusted&&typeof proof.version==='string'&&/^[a-zA-Z0-9._-]{6,100}$/.test(proof.version)){
+        try{
+          const response=await fetch(trusted.url,{redirect:'error',signal:AbortSignal.timeout(12000)});
+          const page=response.ok?await response.text():'';
+          if(page.includes(proof.version)||page.includes('<!--'+proof.version.replaceAll('-','_')+'-->'))
+            return {key,at:stamp(),url:trusted.url,version:proof.version,outcome:'已部署到服务器',verification:'正式入口已返回本次构建 '+proof.version};
+        }catch{}
+        return {key,at:stamp(),url:trusted.url,outcome:'部署脚本已完成',verification:'尚未从正式入口核实本次构建 '+proof.version};
+      }
+    }
+  }
   return {key,at:stamp(),outcome:'项目脚本执行成功',verification:key.includes('deploy')||key.includes('publish')?'目标版本需在发布渠道核验':'已核验命令退出码为 0'};
 }

@@ -1,5 +1,6 @@
 // One IPC child per managed service. Closing the owning Agent also closes this listener.
 import http from 'node:http';
+import {workbenchLink} from './workbench-entry.mjs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { publicFiles } from './web.mjs';
@@ -9,12 +10,12 @@ process.on('message', message => { if (message === 'stop') process.exit(0); });
 try {
   const root = process.cwd();
   let listener;
-  if (process.argv[2] === 'static') {
-    listener = http.createServer(publicFiles(root));
+  if (['static','workbench'].includes(process.argv[2])) {
+    listener = http.createServer(process.argv[2] === 'workbench' ? workbenchLink(root) : publicFiles(root));
     await new Promise((ok, fail) => listener.once('error', fail).listen(0, '127.0.0.1', ok));
-  } else if(process.argv[2]==='planned'){
+  } else if(['planned','dependencies'].includes(process.argv[2])){
     const {launch}=await import('./managed-launch.mjs');
-    const port=await launch(root,JSON.parse(process.argv[3]));
+    const port=await launch(root,JSON.parse(process.argv[3]),process.argv[2]==='dependencies');
     process.send({port});
   } else {
     const vite = await import(pathToFileURL(path.join(root, 'node_modules/vite/dist/node/index.js')).href);

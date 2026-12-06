@@ -3,7 +3,7 @@ import {Btn,Row} from './shared';
 
 const statusName={A:'新增',M:'修改',D:'删除',R:'重命名',C:'复制',T:'类型变化','?':'新增'};
 
-export function OverviewCommit({git,call,refresh}){
+export function OverviewCommit({git,call,refresh,showAction=true,workspace=false,summary=false,openGit}){
   const [plan,setPlan]=useState(null),[message,setMessage]=useState('');
   const [error,setError]=useState(''),[result,setResult]=useState(null),[busy,setBusy]=useState(false);
   const locked=useRef(false);
@@ -22,9 +22,17 @@ export function OverviewCommit({git,call,refresh}){
     setResult(receipt);setPlan(null);
     await refresh();
   }
+  if(summary)return <div className="overview-commit">
+    <Btn disabled={busy} onClick={()=>{openGit();if(!plan)act(preview)}}>{busy?'读取中…':plan?'查看提交范围':'提交版本'}</Btn>
+  </div>;
+  const Toolbar=workspace?'div':React.Fragment;
   return <div className="overview-commit">
-    <Row label="本地版本">{(result?.head||git.head)?.slice(0,10)||'首次提交'}</Row>
-    {!plan&&<Btn disabled={busy} onClick={()=>act(preview)}>{busy?'读取中…':'提交最新版本'}</Btn>}
+    <Toolbar {...(workspace?{className:'git-current'}:{})}>
+      {workspace?<dl><div><dt>当前分支</dt><dd>{git.branch||'分离 HEAD'}</dd></div>
+        <div><dt>本地版本</dt><dd><code>{(result?.head||git.head)?.slice(0,10)||'首次提交'}</code></dd></div></dl>
+        :<Row label="本地版本">{(result?.head||git.head)?.slice(0,10)||'首次提交'}</Row>}
+      {showAction&&!plan&&<Btn kind={workspace?'primary':''} disabled={busy} onClick={()=>act(preview)}>{busy?'读取中…':'提交最新版本'}</Btn>}
+    </Toolbar>
     {plan&&<div className="commit-preview">
       {plan.reason?<p role="status">{plan.reason}</p>:<>
         <p>提交到 <strong>{plan.branch}</strong> · {plan.mode==='staged'?'仅提交已暂存的改动':'提交当前工作区改动，含新增文件'}</p>

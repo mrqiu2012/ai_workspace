@@ -1,0 +1,6 @@
+{
+  "type": "object",
+  "properties": {"change": {"type": "string", "description": "素材内容发生的具体变化，用一句中文概括"}},
+  "required": ["change"],
+  "additionalProperties": false
+}

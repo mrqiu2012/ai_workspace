@@ -1,0 +1,34 @@
+{
+  "type": "object",
+  "properties": {
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "已发布并核验",
+        "已是最新版",
+        "待核验",
+        "未发布"
+      ]
+    },
+    "brief": {
+      "type": "string"
+    },
+    "verification": {
+      "type": "string"
+    },
+    "version": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "目标端读回的实际版本号或构建标识，无法确认时为 null"
+    }
+  },
+  "required": [
+    "outcome",
+    "brief",
+    "verification",
+    "version"
+  ],
+  "additionalProperties": false
+}

@@ -4,10 +4,13 @@ import path from 'node:path';
 import { chineseProse } from './chinese-descriptions.mjs';
 
 export const collectionName=name=>/^(?:code|projects?|repositories|repos|workspace|myproject|QProject|游戏|应用|项目|工作项目|开发项目)$/i.test(name);
+const materialDirectory=/^(?:art[-_ ]?packs?|(?:open[-_ ]?source[-_ ]+)?references?|third[-_ ]party|apk[-_ ]analysis|decompiled|smali(?:_classes\d+)?|runtime[-_]dumps(?:[-_].+)?|runtime[-_]captures)$/i;
 const nonProject = /(?:^|[\s_.-])(?:tests?|testing|demos?|examples?|samples?|fixtures?|playground|sandbox|tutorials?|tmp|temp|backups?|hello(?:[-_ ]?world)?)(?:\d+)?(?:$|[\s_.-])|^(?:dist|build|target|coverage|node_modules|vendor|__tests__|__fixtures__|__pycache__|new project|new chat|node_modules|unpackage|__mocks__|out)$|(?:美术样板|测试|演示|示例|临时|备份)(?:项目|工程|目录|副本)?$|^(?:独立版本|备份|副本)[-_ ]?\d{4}[-_]\d{2}[-_]\d{2}$/i;
-export function excludedRoot(root) {
+const temporaryName = /(?:^|[\s_.-])(?:tests?|testing|demos?|examples?|samples?|playgrounds?|sandboxes|sandbox|tutorials?|tmp|temp|prototype|hello[-_ ]?world)\d*(?:$|[\s_.-])|临时|示例|演示|练习|原型|^(?:测试|实验)|测试(?:项目|工程)?$/i;
+export const temporaryHint = name => temporaryName.test(name.replace(/([a-z])([A-Z])/g,'$1-$2'));
+export function excludedRoot(root, allowTemporary=false, inspectWorkspaceContents=false) {
   const parts=root.split(/[\\/]/);
-  return parts.some((part,i)=>nonProject.test(part.replace(/([a-z])([A-Z])/g,'$1-$2')) || (part.toLowerCase()==='codex' && /^\d{4}-\d{2}-\d{2}$/.test(parts[i+1]||'')));
+  return parts.some((part,i)=>materialDirectory.test(part) || (nonProject.test(part.replace(/([a-z])([A-Z])/g,'$1-$2')) && !(inspectWorkspaceContents && /^(?:new project|new chat)$/i.test(part)) && !(allowTemporary && temporaryHint(part) && !/backup|备份|副本|fixture|__tests__/i.test(part))) || (!inspectWorkspaceContents && part.toLowerCase()==='codex' && /^\d{4}-\d{2}-\d{2}$/.test(parts[i+1]||'')));
 }
 export async function excerpt(root,name) {
   const file=path.join(root,name);
@@ -80,22 +83,94 @@ async function childEvidence(root,entries) {
   return null;
 }
 
+export async function savedWebPage(root,file,html,names) {
+  if(/<!--\s*(?:saved from url=\(\d+\)https?:\/\/|Page saved with SingleFile\b)|<meta\b[^>]+name=["']savepage-url["']/i.test(html))return true;
+  const external=/<(?:link|meta)\b(?=[^>]*(?:rel=["']canonical["']|property=["']og:url["']))(?=[^>]*(?:href|content)=["']https?:\/\/)[^>]*>/i.test(html);
+  const stem=path.parse(file).name.toLowerCase();
+  if(/\.(?:basic|snapshot|archive|saved)\.html?$/i.test(file)){
+    const source=file.replace(/\.(?:basic|snapshot|archive|saved)\.html?$/i,'.md');
+    if(names.includes(source) && /^\s*>?\s*(?:原文链接|原始网址|source url)\s*[:：]\s*https?:\/\//im.test(await excerpt(root,source)))return true;
+  }
+  return external && names.some(name=>{
+    const lower=name.toLowerCase();
+    return lower.startsWith(stem) && /^(?:_files|\.files|_(?:audio|video)\.m4s|_playurl(?:_legacy)?\.json)$/.test(lower.slice(stem.length));
+  });
+}
+
+async function localEntry(root,file){
+  if(!file || path.isAbsolute(file) || file.split(/[\\/]/).some(part=>part==='..'))return false;
+  return (await lstat(path.join(root,file)).catch(()=>null))?.isFile()===true;
+}
+
+async function nativeIdentity(root,names){
+  if(names.includes('project.godot')){
+    const config=await excerpt(root,'project.godot');
+    const name=config.match(/^config\/name\s*=\s*"([^"\n]+)"/m)?.[1];
+    const scene=config.match(/^run\/main_scene\s*=\s*"res:\/\/([^"\n]+)"/m)?.[1];
+    if(name && await localEntry(root,scene))return {chineseName:name,entry:scene,description:name+'，Godot 游戏工程。',descriptionSource:'project.godot'};
+  }
+  if(names.includes('manifest.json')&&names.includes('pages.json')){
+    const config=await excerpt(root,'manifest.json');
+    const name=config.match(/"name"\s*:\s*"([^"\n]+)"/)?.[1];
+    const route=(await excerpt(root,'pages.json')).match(/"pages"\s*:\s*\[\s*\{\s*"path"\s*:\s*"([^"\n]+)"/)?.[1];
+    if(name && route)for(const ext of ['.vue','.nvue','.uvue']){
+      const entry=route+ext;
+      if(await localEntry(root,entry))return {chineseName:name,entry,description:name+'，包含已配置的本地应用页面。',descriptionSource:'manifest.json'};
+    }
+  }
+  return null;
+}
+
 export async function describe(root,entries) {
   const names=entries.map(e=>e.name);
   if(collectionName(path.basename(root))) return null;
+  const native=await nativeIdentity(root,names);
+  if(native)return native;
   const localReadme=names.find(n=>/^readme[._-](?:zh(?:[-_]?(?:cn|hans))?|cn|中文)\.md$/i.test(n));
   const doc=names.find(n=>/^readme\.md$/i.test(n)) || names.find(n=>/^readme\.(txt|rst)$/i.test(n)) || localReadme;
   const readmeText=doc?await excerpt(root,doc):'';
   if(/两个目录各自是一个|各子目录分别是独立项目/.test(readmeText.slice(0,400)))return null;
   const readme=doc?readmeInfo(readmeText):{};
-  const html=names.includes('index.html')?await excerpt(root,'index.html'):'';
+  const pages=[];
+  let html='';
+  for(const page of entries.filter(e=>e.isFile() && /\.html?$/i.test(e.name)).sort((a,b)=>a.name.localeCompare(b.name))){
+    const content=await excerpt(root,page.name);
+    if(await savedWebPage(root,page.name,content,names))continue;
+    pages.push(page);
+    if(page.name==='index.html')html=content;
+  }
   const title=clean(html.match(/<title[^>]*>([^<]+)/i)?.[1]);
   let pkg={};
   try{pkg=JSON.parse(await excerpt(root,'package.json'));}catch{}
   const projectDoc=names.filter(n=>/(?:需求(?:说明|文档)?|(?:概要|总体)技术方案设计书).*\.(md|docx)$/i.test(n) && !/示例|测试|报告|疑问/.test(n)).sort((a,b)=>a.length-b.length)[0];
   const source=names.some(n=>/^(?:src|apps|server|desktop|index\.html|App\.vue|pyproject\.toml|go\.mod|Cargo\.toml|pom\.xml|composer\.json|project\.godot|app\.py|main\.py)$|\.(?:csproj|xcodeproj|sln)$/i.test(n))
     || Boolean(names.includes('package.json') && (pkg.main || pkg.scripts)) || Boolean(projectDoc);
-  if([readme.heading,readme.description,title,pkg.name,pkg.description].some(value=>typeof value==='string'&&sampleMetadata(value))) return null;
+  const sampleSource=[[readme.heading,doc],[readme.description,doc],[title,'index.html'],[pkg.name,'package.json'],[pkg.description,'package.json']]
+    .find(([value])=>typeof value==='string' && sampleMetadata(value));
+  const singlePage=pages.length===1 && !doc && !projectDoc && !names.some(n=>/^(?:\.git|package\.json|src|server|deploy|apps|public|CNAME|manifest\.json|pyproject\.toml|go\.mod|Cargo\.toml|pom\.xml)$/i.test(n))
+    && !entries.some(e=>e.isFile() && /\.(?:py|php|rb|go|rs|java|cs|swift|sh)$/i.test(e.name))
+    && entries.every(e=>!e.isDirectory() || e.name.startsWith('.') || /^(?:assets?|images?|img|css|js|fonts?|media|scripts?|styles?)$/i.test(e.name));
+  const namedTemporary=root.split(path.sep).some((part,i,parts)=>temporaryHint(part) && !(i<=2 && part==='tmp' && i<parts.length-1));
+  if(sampleSource || singlePage || namedTemporary){
+    const page=pages.find(e=>e.name==='index.html')||pages[0];
+    const pageText=page && (page.name==='index.html'?html:await excerpt(root,page.name));
+    const executablePage=pageText && /<(?:!doctype\s+html|html|head|body|title|script|canvas)\b/i.test(pageText);
+    const entry=names.find(n=>/^(?:project\.godot|pyproject\.toml|go\.mod|Cargo\.toml|pom\.xml|composer\.json|main\.(?:py|go|js|cpp)|app\.py|index\.[cm]?js)$/i.test(n))
+      || (pkg.scripts || pkg.main ? 'package.json' : null)
+      || (namedTemporary && entries.find(e=>e.isFile() && /\.(?:py|[cm]?js|tsx?|sh)$/i.test(e.name) && !/(?:^test_|[._-](?:test|spec)\.)/i.test(e.name))?.name);
+    if(executablePage || entry){
+      const kind=sampleSource || namedTemporary ? (/测试|test(?:ing)?(?:$|[-_ ])/i.test(path.basename(root))?'临时测试':'演示项目') : '单页面';
+      const source=executablePage?page.name:entry;
+      const pageTitle=executablePage && clean(pageText.match(/<title[^>]*>([^<]+)/i)?.[1]);
+      return {
+        catalogCategory:'临时项目',temporaryKind:kind,
+        ...(singlePage && executablePage ? {staticPage:page.name} : {}),
+        ...(pageTitle && chineseProse(pageTitle) ? {chineseName:pageTitle.slice(0,80)} : {}),
+        description:'本地'+kind+'，入口为 '+source+'。',descriptionSource:sampleSource?.[1]||source
+      };
+    }
+    if(sampleSource || namedTemporary)return null;
+  }
   const meta=html.match(/<meta\b(?=[^>]*\bname=["']description["'])(?=[^>]*\bcontent=["']([^"']+)["'])[^>]*>/i)?.[1];
   const candidates=[[readme.description,doc],[meta,'index.html'],[pkg.description && (pkg.name!==pkg.description && entries.some(e=>e.name==='src'))?pkg.description:null,'package.json'],[title,'index.html'],[pkg.description,'package.json'],[readme.heading,doc]];
   const valid=candidates.filter(([value])=>typeof value==='string' && usable(clean(value)) && !/^[@\w./-]+$/.test(clean(value)));
@@ -117,5 +192,7 @@ export async function describe(root,entries) {
   }
   if(!evidence && projectDoc)evidence=[projectDoc.replace(/\.(?:md|docx)$/i,'').replace(/[_-]?V?\d+(?:\.\d+)*$/i,''),projectDoc];
   if(!evidence || (!source && !evidence[1]?.includes('/') && !(names.includes('.git')&&readme.description)))return null;
-  return {description:summary(evidence[0]),descriptionSource:evidence[1]};
+  const productTitle=readme.heading||title;
+  const chineseName=/^feishu teleprompter$/i.test(productTitle)?'飞书提词器':null;
+  return {description:summary(evidence[0]),descriptionSource:evidence[1],...(chineseName?{chineseName}: {})};
 }

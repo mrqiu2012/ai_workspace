@@ -1,7 +1,9 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-export default defineConfig({
+import {workbenchLink} from "./local/workbench-entry.mjs";
+
+export default defineConfig(({mode}) => ({
   build: {
     outDir: "dist/client",
   },
@@ -15,5 +17,11 @@ export default defineConfig({
       clientFiles: ["./src/main.jsx"],
     },
   },
-  plugins: [react()],
-});
+  plugins: [react(), {
+    name: "managed-workbench-entry",
+    apply: "serve",
+    configureServer(server) {
+      if (mode !== "prototype" && process.send) server.middlewares.use(workbenchLink(server.config.root));
+    },
+  }],
+}));

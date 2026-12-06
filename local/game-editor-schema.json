@@ -1,0 +1,14 @@
+{
+  "type":"object","additionalProperties":false,"required":["groups"],
+  "properties":{"groups":{"type":"array","items":{
+    "type":"object","additionalProperties":false,
+    "required":["title","source","symbol","records","nameField","effect","fields"],
+    "properties":{
+      "title":{"type":"string"},"source":{"type":"string"},"symbol":{"type":"string","description":"源码中的对象名、export default、module.exports、data()，或 JSON 根 $；命名常量用 $constants，内联数值用 $literals"},"records":{"type":"string","description":"相对于 symbol 的 JSON Pointer，单对象为空，枚举子对象以 /* 结尾"},"nameField":{"type":"string"},"effect":{"type":"string"},
+      "fields":{"type":"array","items":{"type":"object","additionalProperties":false,
+        "required":["label","path","unit","min","max","options"],
+        "properties":{"label":{"type":"string"},"path":{"type":"string","description":"相对于记录的字段指针；$literals 使用以 {{value}} 标记数值的唯一源码片段"},"unit":{"type":"string"},"min":{"type":["number","null"]},"max":{"type":["number","null"]},"options":{"type":"array","items":{"type":"string"}}}
+      }}
+    }
+  }}}
+}

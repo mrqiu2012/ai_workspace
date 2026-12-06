@@ -25,7 +25,8 @@ function buildArchive() {
   if(!license) throw Error('请通过 NODE_LICENSE 指定与内置 Node 版本匹配的许可证文件');
   copyFileSync(license,path.join(resources,'NODE-LICENSE.txt'));
   cpSync(path.join(root,'node_modules','@browsermt','bergamot-translator'),path.join(resources,'node_modules','@browsermt','bergamot-translator'),{recursive:true});
-  cpSync(path.join(root,'node_modules','image-size'),path.join(resources,'node_modules','image-size'),{recursive:true});
+  for(const pkg of ['image-size','saxes','xmlchars'])cpSync(path.join(root,'node_modules',pkg),path.join(resources,'node_modules',pkg),{recursive:true});
+  cpSync(path.join(root,'node_modules','@babel','parser'),path.join(resources,'node_modules','@babel','parser'),{recursive:true});
   cpSync(path.join(root,'local'),path.join(resources,'local'),{recursive:true});
   cpSync(path.join(root,'dist','client'),path.join(resources,'dist','client'),{recursive:true});
   const executable=(file,text)=>writeFileSync(file,text,{mode:0o755});

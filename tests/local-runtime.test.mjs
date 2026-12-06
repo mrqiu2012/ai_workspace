@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +15,7 @@ const site=await realpath(project);
 test('缺少 Codex 仍可发现实际目录，重复来源只显示一个项目',async()=>{
   const result=await discover([site,site], path.join(project,'tests','no-such-codex-directory'));
   assert.equal(result.codexAvailable,false);
-  assert.deepEqual(result.projects.map(p=>[p.path,p.adapter]),[[site,'vite']]);
+  assert.deepEqual(result.projects.map(p=>[p.path,p.adapter]),[[site,'workbench']]);
 });
 
 test('安装后台通过实际 HTTP 核验、重复运行、停止与重新打开',async(t)=>{
@@ -47,10 +47,15 @@ test('安装后台通过实际 HTTP 核验、重复运行、停止与重新打�
     t.after(close);
     return close;
   }
+  // Existing installations can retain scan sources registered before manual entry was removed.
+  await writeFile(path.join(data,'state.json'),JSON.stringify({roots:[site],history:[]}));
   const close=await boot();
-  const catalog=await api('scan','POST',{root:site});
+  const headers={'X-Workbench':'local','Content-Type':'application/json'};
+  assert.equal((await fetch(base+'choose-directory',{method:'POST',headers})).status,404);
+  assert.equal((await fetch(base+'scan',{method:'POST',headers,body:JSON.stringify({root:site})})).status,400);
+  const catalog=await api('scan','POST',{});
   const selected=catalog.projects.find(p=>p.path===site);
-  assert.equal(selected.adapter,'vite');
+  assert.equal(selected.adapter,'workbench');
   const route='projects/'+selected.id+'/';
   const detail=await api(route+'details','POST');
   assert.equal(detail.project.path,site);
@@ -63,7 +68,11 @@ test('安装后台通过实际 HTTP 核验、重复运行、停止与重新打�
   assert.equal(a.pid,b.pid);
   const service=await api(route+'runtime');
   assert.equal(service.status,'运行中');
-  assert.match(await (await fetch(service.url)).text(), /<title>项目工作台<\/title>/);
+  const launched=await fetch(service.url);
+  assert.equal(launched.url,new URL('/',base).href);
+  assert.match(await launched.text(), /name="workbench-local"/);
+  const identity=await fetch(new URL('/api/identity', service.url)).then(r=>r.json());
+  assert.equal(identity.instance,(await api('identity')).instance);
   assert.equal((await fetch(base+route+'stop',{method:'POST'})).status,403);
   const stopped=await api(route+'stop','POST');
   assert.equal(stopped.url,null);

@@ -1,4 +1,5 @@
 import path from 'node:path';
+import {constants} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {access,copyFile,mkdtemp,open,realpath,rename,rm,stat,writeFile} from 'node:fs/promises';
 import {exec,env} from './launch-plan.mjs';
@@ -19,6 +20,50 @@ export function statusEntries(raw){
     entries.push(item);
   }
   return entries;
+}
+
+async function changedFiles(root){
+  const top=await git(root,['rev-parse','--show-toplevel']);
+  if(await realpath(top.trimEnd())!==root)throw Error('请在仓库根目录查看变更');
+  return statusEntries(await git(root,['status','--porcelain=v1','-z','--untracked-files=all','--ignore-submodules=none']));
+}
+
+export async function gitChanges(root){
+  const files=await changedFiles(root);
+  const head=await git(root,['rev-parse','--verify','--quiet','HEAD']).catch(e=>{if(e.code===1)return '';throw e});
+  const raw=head?await git(root,['log','-5','--no-show-signature','--format=%H%x00%aI%x00%s','-z']):'';
+  const fields=raw.split('\0'),commits=[];
+  for(let i=0;i+2<fields.length;i+=3)commits.push({hash:fields[i],at:fields[i+1],subject:fields[i+2]});
+  return {files,commits};
+}
+
+const previewLimit=64*1024;
+export async function gitFileDiff(root,file){
+  const entry=(await changedFiles(root)).find(row=>row.path===file);
+  if(!entry)throw Error('文件变更已更新，请刷新文件列表');
+  if(entry.xy==='??'){
+    const target=path.resolve(root,file);
+    if(!target.startsWith(root+path.sep)||await realpath(target).catch(()=>null)!==target)return {parts:[],message:'链接或目录变更，没有文本预览'};
+    const handle=await open(target,constants.O_RDONLY|(constants.O_NOFOLLOW||0)|(constants.O_NONBLOCK||0));
+    try{
+      const stat=await handle.stat();
+      if(!stat.isFile())return {parts:[],message:'此项没有文本预览'};
+      const buffer=Buffer.alloc(Math.min(stat.size,previewLimit));
+      const {bytesRead}=await handle.read(buffer);
+      const content=buffer.subarray(0,bytesRead);
+      if(content.includes(0))return {parts:[],message:'二进制文件，没有文本差异'};
+      return {parts:[{label:'新增文件',text:bytesRead?content.toString('utf8').split('\n').map(line=>'+'+line).join('\n'):'空文件',truncated:stat.size>bytesRead}]};
+    }finally{await handle.close()}
+  }
+  const paths=entry.from?[entry.from,entry.path]:[entry.path];
+  const parts=[];
+  for(const staged of [true,false]){
+    if(entry.xy[staged?0:1]===' ')continue;
+    const args=['--literal-pathspecs','diff','--no-ext-diff','--no-textconv','--no-color',...(staged?['--cached']:[]),'--',...paths];
+    const diff=await git(root,args).catch(e=>{if(e.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER')return e.stdout;throw e});
+    if(diff)parts.push({label:staged?'已暂存':'未暂存',text:diff.slice(0,previewLimit),truncated:diff.length>previewLimit});
+  }
+  return {parts,message:parts.length?'':'当前没有文本差异'};
 }
 
 export async function commitPlan(root){
