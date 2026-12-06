@@ -2,6 +2,7 @@ import path from 'node:path';
 import {createRequire} from 'node:module';
 import {readFile,readdir,stat} from 'node:fs/promises';
 import {env,exec,inside,executable} from './launch-plan.mjs';
+import {excerpt} from './project-info.mjs';
 
 const entries=dir=>readdir(dir,{withFileTypes:true}).catch(()=>[]);
 const file=p=>stat(p).then(s=>s.isFile(),()=>false);
@@ -35,7 +36,21 @@ async function packagedClient(base,root){
 
 export async function desktopTarget(root){
   const bases=[];
-  for(const sub of ['desktop','apps/desktop','', 'client']){
+  const locations=['desktop','apps/desktop','', 'client'];
+  // A workspace README can point to the actual desktop project in a named child.
+  if(!await file(path.join(root,'package.json'))){
+    const readme=await excerpt(root,'README.md');
+    const linked=new Set([...readme.matchAll(/\]\((?:\.\/)?([\p{L}\p{N}_-][\p{L}\p{N}_. -]*)\/README\.md\)/giu)].map(match=>match[1]));
+    const clients=[];
+    for(const sub of linked){
+      if(locations.includes(sub))continue;
+      const dir=await inside(root,sub).catch(()=>null);
+      const pkg=dir&&await readFile(path.join(dir,'package.json'),'utf8').then(JSON.parse).catch(()=>null);
+      if((pkg?.devDependencies?.electron||pkg?.dependencies?.electron)&&pkg.main&&/^electron\s+\.(?:\s|$)/.test(pkg.scripts?.start||''))clients.push(sub);
+    }
+    if(clients.length===1)locations.push(clients[0]);
+  }
+  for(const sub of locations){
     const base=await inside(root,sub).catch(()=>null);
     if(!base)continue;
     bases.push(base);

@@ -38,6 +38,7 @@ function PackageOrUpdate({pack,call,snapshot,overview,server,client,openDelivery
   const [result,setResult]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const lock=useRef(false);
   const [artifactError,setArtifactError]=useState('');
+  const [revealed,setRevealed]=useState('');
   const [recent,setRecent]=useState([]);
   const matches=r=>pack?Array.isArray(r.artifacts)||/^(build|package)(:|$)/.test(r.key):Boolean(r.destination)||/^(deploy|publish|release)(:|$)/.test(r.key);
   const history=[...recent,...(snapshot?.delivery?.history||[]).filter(matches)]
@@ -56,7 +57,7 @@ function PackageOrUpdate({pack,call,snapshot,overview,server,client,openDelivery
   const action=pack?'开始打包':server?'更新服务器':client?'发布客户端更新':'发布更新';
   async function reveal(file){
     setArtifactError('');
-    try{await call('reveal-artifact',{file:file.path})}catch(e){setArtifactError(e.message)}
+    try{const receipt=await call('reveal-artifact',{file:file.path});setRevealed(receipt?.demoFile||'')}catch(e){setArtifactError(e.message)}
   }
   const latest=history[0];
   return <Panel title={pack?'打包产物':'发布记录'} action={<Btn kind="primary" disabled={busy} onClick={()=>execute()}>{busy?(pack?'打包中…':'更新中…'):action}</Btn>}>
@@ -83,10 +84,12 @@ function PackageOrUpdate({pack,call,snapshot,overview,server,client,openDelivery
       </ul>}
       {pack&&!r.artifacts?.length&&r.verification&&<p>{r.verification}</p>}
     </section>)}
+    {revealed&&<Row label="演示产物位置">{revealed}</Row>}
+    {result?.summary&&<p role="status">{result.summary}</p>}
     {artifactError&&<p role="alert">{artifactError}</p>}
-    {result?.targets&&<><p>{result.targets.length?'选择更新目标':'未找到可用的发布入口'}</p>{result.targets.map(t=><section key={t.id} className="release-target">
+    {result?.targets&&<><p>{result.targets.length?(result.summary?'发布目标':'选择更新目标'):'未找到可用的发布入口'}</p>{result.targets.map(t=><section key={t.id} className="release-target">
       <h3>{t.label}</h3><Row label="更新到">{t.destination}</Row>
-      <Btn disabled={busy} onClick={()=>execute(t)}>更新{t.label}</Btn></section>)}</>}
+      <Btn disabled={busy} onClick={()=>execute(t)}>{result.summary?'确认更新':'更新'}{t.label}</Btn></section>)}</>}
   </Panel>;
 }
 function Commit({git,projectPath,call,update,refresh,overview,visible,openGit}){

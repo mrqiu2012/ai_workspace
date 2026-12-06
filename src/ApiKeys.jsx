@@ -1,3 +1,4 @@
+import {demoMode} from './demo/store';
 import React,{useEffect,useState} from 'react';
 import {api} from './localShared';
 import {Btn} from './shared';
@@ -30,7 +31,7 @@ export function ApiKeys(){
   return <section className="keys-page">
     <div className="keys-heading"><div><h1>API Key 管理</h1>{data&&<small>{data.rows.length} 条配置 · 上次扫描 {new Date(data.at).toLocaleString('zh-CN')}</small>}</div>
       <Btn disabled={busy||!!editing} onClick={()=>run('scan',{},'配置清单已更新')}>{busy?'处理中…':'重新扫描'}</Btn></div>
-    <p className="notice">扫描工作台环境变量、常用 Shell 配置、Codex 提供方、Claude Code 设置和项目 .env 文件。状态表示本地配置情况。</p>
+    <p className="notice">{demoMode?'以下为演示配置。':'扫描工作台环境变量、常用 Shell 配置、Codex 提供方、Claude Code 设置和项目 .env 文件。状态表示本地配置情况。'}</p>
     <div className="keys-tools"><input type="search" aria-label="搜索 Key 配置" placeholder="搜索提供方、变量或项目" value={query} onChange={e=>setQuery(e.target.value)} disabled={!!editing}/>
       <select aria-label="筛选配置" value={filter} onChange={e=>setFilter(e.target.value)} disabled={!!editing}>{['全部','常用','本机','项目'].map(f=><option key={f}>{f}</option>)}</select></div>
     {error&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}

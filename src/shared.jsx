@@ -1,3 +1,4 @@
+import {addressText} from './demo/store';
 import React, { useState } from 'react';
 
 export const homeCategories = ['应用', '游戏', '临时项目'];
@@ -28,7 +29,7 @@ export function LocalServiceControl({service,run}){
  const text=running?'停止':'运行';
  return <Btn aria-label={text+'本地服务'} onClick={()=>run(running?'runtime.local.stop':'runtime.local.start',{service_ids:[service.id]})}>{text}</Btn>;
 }
-export function ServiceLink({url,label}){return <a className="aw-service-link" href={url} target="_blank" rel="noopener noreferrer" aria-label={'打开'+label+'（新标签页）· '+url}>{url} ↗</a>}
+export function ServiceLink({url,label}){return <a className="aw-service-link" href={url} target="_blank" rel="noopener noreferrer" aria-label={'打开'+label+'（新标签页）· '+addressText(url)}>{addressText(url)} ↗</a>}
 export function Row({label,children}){return <div className="kv"><span>{label}</span><strong>{children}</strong></div>}
 export function Steps({items,active}){return <ol className="steps">{items.map((s,i)=><li key={s} className={i===active?'current':i<active?'done':''}><b>{i<active?<Icon name="check" size={13}/>:i+1}</b>{s}</li>)}</ol>}
 export function projectStatus(id,defaultStatus){try{return JSON.parse(localStorage.getItem('pw.prototype.v1.status.'+id))||defaultStatus}catch{return defaultStatus}}

@@ -1,3 +1,4 @@
+import {demoMode} from './demo/store';
 import React, {useCallback, useEffect, useState} from 'react';
 import {ApiKeys} from './ApiKeys';
 import {LocalProject} from './LocalProject';
@@ -76,7 +77,7 @@ export function LocalWorkbench(){
     return ()=>{live=false};
   },[bySpace,category,project,keysPage,scanTime,spaceKey,retry]);
   const list=catalog?.projects.filter(p=>category===(p.catalogCategory||p.type) && [p.chineseName,p.name,p.path,p.description].join(' ').toLowerCase().includes(query.trim().toLowerCase()))||[];
-  return <><header className="topbar"><a href="#/" className="brand"><img src={asset('brand.png')} alt=""/>项目工作台</a><div className="topactions">
+  return <><header className="topbar"><a href="#/" className="brand"><img src={asset('brand.png')} alt=""/>项目工作台{demoMode&&<small>模拟运行</small>}</a><div className="topactions">
     {!keysPage&&!project&&<label className="search"><Icon name="magnifying-glass"/><input aria-label="搜索项目" placeholder="搜索项目" value={query} onChange={e=>setQuery(e.target.value)}/></label>}
     {!keysPage&&(project?detailTime:catalog?.scannedAt)&&<small className="scan-time">上次扫描 {new Date(project?detailTime:catalog.scannedAt).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</small>}
     {!keysPage&&<Btn icon="arrows-clockwise" disabled={busy||detailBusy} onClick={()=>project?setRevision(n=>n+1):scan()}>{detailBusy?'Codex 正在完善…':busy?'读取中…':'重新扫描'}</Btn>}</div></header>

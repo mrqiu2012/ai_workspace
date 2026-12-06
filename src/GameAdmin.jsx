@@ -1,3 +1,5 @@
+import {DemoGameFrame} from './demo/Scenes';
+import {demoMode} from './demo/store';
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {Btn} from './shared';
 import {api} from './localShared';
@@ -22,8 +24,8 @@ export function GameAdminTab({project,assets,onClose}){
   return <dialog ref={dialog} className="game-admin-modal" aria-label="游戏管理"
     onCancel={event=>{event.preventDefault();onClose()}}>
     <header><strong>游戏管理</strong><Btn autoFocus onClick={onClose}>关闭</Btn></header>
-    <iframe className="game-admin-frame" title={(project.chineseName||project.name)+'管理后台'}
-      src={'/game-admin/'+project.id+(assets?'?section=assets':'')} referrerPolicy="no-referrer"/>
+    {demoMode?<DemoGameFrame title={project.name+'管理后台'}/>:<iframe className="game-admin-frame" title={(project.chineseName||project.name)+'管理后台'}
+      src={'/game-admin/'+project.id+(assets?'?section=assets':'')} referrerPolicy="no-referrer"/>}
   </dialog>;
 }
 

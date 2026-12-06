@@ -1,9 +1,11 @@
+import {demoMode,demoApi} from './demo/store';
 import {projectDisplayName} from '../local/project-display-name.mjs';
 import React,{useState} from 'react';
 import {activityLabel} from './activity.mjs';
 import {Icon,Panel,Row} from './shared';
 
 export async function api(route, method='GET', body, headers={}) {
+  if(demoMode)return demoApi(route,method,body);
   const response=await fetch('/api/'+route,{method,headers:{'X-Workbench':'local','Content-Type':'application/json',...headers},body:body && JSON.stringify(body)});
   const value=await response.json();
   if (!response.ok) throw Object.assign(Error(value.error || '本机服务请求失败'),{code:value.code,status:response.status});

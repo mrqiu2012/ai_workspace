@@ -1,10 +1,11 @@
+import {addressText} from './demo/store';
 import React,{useEffect,useRef,useState} from 'react';
 import {api,ProjectIcon,ActivityBadge} from './localShared';
 import {Icon} from './shared';
 
 function AddressRow({label,url,empty}){
   return <div><dt>{label}</dt><dd>{url
-    ?<a href={url} target="_blank" rel="noopener noreferrer" title={url} aria-label={label+' '+url}>{url}</a>
+    ?<a href={url} target="_blank" rel="noopener noreferrer" title={addressText(url)} aria-label={label+' '+addressText(url)}>{addressText(url)}</a>
     :empty}</dd></div>;
 }
 

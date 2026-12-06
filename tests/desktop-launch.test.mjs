@@ -41,3 +41,19 @@ test('发现客户端不构建，每次启动从当前源码构建，失败时�
   await writeFile(path.join(cwd,'build.cjs'),'process.exit(1)');
   await assert.rejects(prepareDesktopLaunch(root,target),/当前源码构建失败/);
 });
+
+test('识别项目说明链接的唯一 Electron 客户端，多个客户端时避免误选',async t=>{
+  const root=await realpath(await mkdtemp(fileURLToPath(new URL('.desktop-',import.meta.url))));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  for(const name of ['studio-core','another-studio']){
+    const dir=path.join(root,name);
+    await mkdir(dir);
+    await writeFile(path.join(dir,'package.json'),JSON.stringify({main:'main.cjs',scripts:{start:'electron .'},devDependencies:{electron:'36'}}));
+    await writeFile(path.join(dir,'README.md'),'客户端');
+  }
+  assert.equal(await desktopTarget(root),null);
+  await writeFile(path.join(root,'README.md'),'[面板](studio-core/README.md)');
+  assert.match((await desktopTarget(root)).reason,/Electron 客户端/);
+  await writeFile(path.join(root,'README.md'),'[面板](studio-core/README.md) [另一客户端](another-studio/README.md)');
+  assert.equal(await desktopTarget(root),null);
+});
