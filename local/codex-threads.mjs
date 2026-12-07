@@ -1,10 +1,12 @@
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
+import {codexCommand} from './codex-environment.mjs';
 import {env,executable} from './launch-plan.mjs';
 
 // Use the installed Codex protocol so Codex owns its indexes, transcripts and deletion semantics.
 export async function withThreadClient(work,options={}){
-  const child=spawn(await executable('codex'),['app-server','--stdio'],{env:{...env,...options.env},stdio:['pipe','pipe','ignore'],windowsHide:true});
+  const command=options.command||await codexCommand(await executable('codex'));
+  const child=spawn(command.bin,[...command.prefix,'app-server','--stdio'],{env:{...env,...options.env},stdio:['pipe','pipe','ignore'],windowsHide:true});
   const finished=new Promise(resolve=>child.once('close',resolve));
   const pending=new Map();
   let sequence=0,closed=false;

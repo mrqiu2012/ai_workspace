@@ -1,14 +1,15 @@
 import path from 'node:path';
 import os from 'node:os';
 import {readFile} from 'node:fs/promises';
-import {exec,env,executable} from './launch-plan.mjs';
+import {exec} from './launch-plan.mjs';
+import {rankedCodexCommands,codexEnvironments} from './codex-environment.mjs';
 import {codexFailure} from './codex-error.mjs';
 import {withThreadClient} from './codex-threads.mjs';
 
 const recent=new Map();
 const probing=new Map();
 
-async function availableModels(){
+async function availableModels(command,env){
   try{
     const models=await withThreadClient(async rpc=>{
       const all=[];
@@ -19,7 +20,7 @@ async function availableModels(){
         cursor=page.nextCursor;
       }while(cursor);
       return all;
-    });
+    },{command,env});
     if(models.length)return models;
   }catch{/* Earlier CLIs may only provide the local model catalog. */}
   const home=process.env.CODEX_HOME||path.join(os.homedir(),'.codex');
@@ -45,31 +46,53 @@ export async function chooseModel(check,list,preferred){
   }
 }
 
-function invoke(bin,args,options,input){
-  const child=exec(bin,args,{...options,env});
+function invoke(command,env,args,options,input){
+  const child=exec(command.bin,[...command.prefix,...args],{...options,env});
   child.child.stdin.on('error',()=>{});
   child.child.stdin.end(input);
   return child;
 }
 
-export async function runCodex(args,options,input){
-  const bin=await executable('codex');
-  const root=options.cwd;
-  const key=JSON.stringify([bin,root]);
-  const saved=recent.get(key);
-  const preferred=saved?.expires>Date.now()?saved.model:null;
-  // Resolve compatibility with a read-only request that receives no business prompt or tools.
-  // Concurrent operations in the same project can share this check, never the operation itself.
-  let check=probing.get(key);
-  if(!check){
-    check=chooseModel(model=>invoke(bin,['exec','--ephemeral','--skip-git-repo-check','--sandbox','read-only',
+export async function selectCodex(commands,environments,probe){
+  let lastError;
+  for(const command of commands){
+    for(const env of environments){
+      try{return {command,env,...await probe(command,env)}}
+      catch(error){lastError=error}
+    }
+  }
+  throw lastError;
+}
+
+async function resolveCodex(root){
+  const [commands,environments]=await Promise.all([rankedCodexCommands(),codexEnvironments()]);
+  return selectCodex(commands,environments,(command,env)=>chooseModel(
+    model=>invoke(command,env,['exec','--ephemeral','--skip-git-repo-check','--sandbox','read-only',
       ...(model?['--model',model]:[]),'-C',root,'只回复 OK，不调用任何工具。'],{cwd:root,timeout:60000,maxBuffer:2*1024*1024}),
-      availableModels,preferred).finally(()=>probing.delete(key));
-    probing.set(key,check);
+    ()=>availableModels(command,env),null
+  ));
+}
+
+export async function runCodex(args,options,input){
+  const root=options.cwd;
+  let selected=recent.get(root);
+  if(!selected || selected.expires<=Date.now()){
+    let check=probing.get(root);
+    if(!check){
+      check=resolveCodex(root).then(result=>{
+        const verified={...result,expires:Date.now()+600000};
+        recent.set(root,verified);
+        return verified;
+      }).finally(()=>probing.delete(root));
+      probing.set(root,check);
+    }
+    selected=await check;
   }
-  const {model}=await check;
-  if(model){
-    recent.set(key,{model,expires:Date.now()+600000});
+  const {model,command,env}=selected;
+  try{
+    return await invoke(command,env,model?[args[0],'--model',model,...args.slice(1)]:args,options,input);
+  }catch(error){
+    if(recent.get(root)===selected)recent.delete(root);
+    throw error;
   }
-  return invoke(bin,model?[args[0],'--model',model,...args.slice(1)]:args,options,input);
 }

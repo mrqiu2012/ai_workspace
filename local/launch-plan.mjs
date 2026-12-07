@@ -146,7 +146,13 @@ export async function validateServices(root,plan){
   }
   return list;
 }
-export async function executable(name,preferred=[]){
+export function executable(name,preferred=[]){
+  return findExecutables(name,preferred,false);
+}
+export function codexExecutables(){
+  return findExecutables('codex',[],true);
+}
+async function findExecutables(name,preferred,all){
   const dirs=[...preferred];
   if(name==='codex'){
     // Finder launches do not inherit the interactive shell's CLI installation paths.
@@ -163,18 +169,28 @@ export async function executable(name,preferred=[]){
     }
   }
   if(process.env.NVM_BIN)dirs.push(process.env.NVM_BIN);
-  if(['npm','pnpm','yarn'].includes(name)){
+  if(name==='codex' && process.platform==='win32' && process.env.APPDATA)dirs.push(path.join(process.env.APPDATA,'npm'));
+  if(['npm','pnpm','yarn','codex'].includes(name)){
     const versions=path.join(process.env.NVM_DIR||path.join(os.homedir(),'.nvm'),'versions','node');
     const installed=await readdir(versions).catch(()=>[]);
     dirs.push(...installed.filter(v=>/^v\d+\.\d+\.\d+$/.test(v))
       .sort((a,b)=>b.localeCompare(a,'en',{numeric:true})).map(v=>path.join(versions,v,'bin')));
   }
-  for(const dir of dirs){
+  const matches=new Map();
+  for(const dir of new Set(dirs)){
+    if(!path.isAbsolute(dir))continue;
     for(const suffix of process.platform==='win32'?['.exe','.cmd','']:['']){
       const file=path.join(dir,name+suffix);
-      try{await access(file,constants.X_OK);if((await stat(file)).isFile())return file}catch{}
+      try{
+        await access(file,constants.X_OK);
+        if(!(await stat(file)).isFile())continue;
+        if(!all)return file;
+        const actual=await realpath(file);
+        if(!matches.has(actual))matches.set(actual,file);
+      }catch{}
     }
   }
+  if(matches.size)return [...matches.values()];
   if(name==='codex')throw Error('工作台找不到 Codex CLI。请安装 Codex CLI，确认在终端运行 codex --version 能看到版本号，再重新打开工作台。');
   throw Error('找不到本机工具 '+name);
 }
