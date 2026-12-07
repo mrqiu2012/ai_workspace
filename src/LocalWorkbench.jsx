@@ -95,7 +95,7 @@ export function LocalWorkbench(){
     {bySpace&&spaceError&&<p role="alert">{spaceError} <button onClick={()=>setRetry(n=>n+1)}>重试</button></p>}
     {bySpace&&!sizes&&!spaceError&&catalog&&<p role="status" className="notice">正在读取项目占用…</p>}
     {catalog&&<ProjectCards projects={sortProjects(list,order,sizes||{})} sizes={bySpace?sizes:null} revision={catalog.scannedAt}/>}
-    {!error&&!list.length&&<p className="empty">{busy?'正在读取真实目录…':category==='临时项目'&&!query?'尚未发现临时项目，可点击「重新扫描」。':query||catalog?.projects.length?'没有符合条件的项目':'尚未发现项目，可点击「重新扫描」。'}</p>}
+    {!error&&!list.length&&<p className="empty">{busy?'正在读取真实目录…':catalog?.noRegisteredProjects?'请先在本机 Codex 中打开一个项目，再点击「重新扫描」。':category==='临时项目'&&!query?'尚未发现临时项目，可点击「重新扫描」。':query||catalog?.projects.length?'没有符合条件的项目':'尚未发现项目，可点击「重新扫描」。'}</p>}
     </>}
     </main>}</>;
 }

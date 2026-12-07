@@ -40,6 +40,13 @@ async function waitForMacFolderAccess(roots){
 
 export async function scanCatalog(manual,home=process.env.CODEX_HOME||path.join(os.homedir(),'.codex'),run=runAgentTools,previous){
   const registration=await registered(home);
+  if (!registration.roots.length && !manual.length) {
+    return {
+      projects:[], roots:[], codexAvailable:registration.available, gaps:[], scannedAt:new Date().toISOString(),
+      noRegisteredProjects:true, classificationDecisions:{version:reviewVersion,rows:[]},
+      scanEvidence:{version:reviewVersion,reviewed:0,reused:0}, temporaryReview:{candidates:0,selected:0}
+    };
+  }
   if(process.platform==='darwin')await waitForMacFolderAccess([...registration.roots,...manual]);
   let catalogue,candidates,pending,offset=0,inspected=false;
   const accepted=new Map(),batchSize=14;

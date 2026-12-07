@@ -125,3 +125,12 @@ test('登记集合内识别三类工程入口；复扫只复核证据变化的�
   assert.ok(!changed.projects.some(p=>p.name==='实验'));
   assert.equal(changed.classificationDecisions.rows.length,1);
 });
+
+test('首次运行且没有登记目录时显示空清单，无需调用 Codex',async t=>{
+  const {scanCatalog}=await import('../local/scan-catalog.mjs');
+  const home=await mkdtemp(path.resolve('.discovery-'));
+  t.after(()=>rm(home,{recursive:true,force:true}));
+  const result=await scanCatalog([],home,()=>assert.fail('没有目录可供分析'));
+  assert.deepEqual(result.projects,[]);
+  assert.equal(result.noRegisteredProjects,true);
+});
