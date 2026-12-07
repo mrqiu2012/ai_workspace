@@ -5,3 +5,12 @@ node_modules/
 .env
 .env.*
 !.env.example
+/qa/
+/scripts/preview-upgrade.mjs
+/*.md
+!/README.md
+/*.txt
+/*.html
+!/index.html
+/产品演示视频/
+*.log

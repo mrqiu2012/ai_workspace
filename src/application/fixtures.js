@@ -51,7 +51,7 @@ export function localService(p,s){
 }
 export function remoteService(p,s,env){
  const r=s.servers[env];
- const production={flow:'https://flowops.fanqie-keji.com/',quiz:'https://quiz.mstts.com/'};
+ const production={flow:'https://flow.example.com/',quiz:'https://quiz.example.com/'};
  const url=s.runtimeUrls?.[env]||(env==='正式环境'?production[p.id]:null);
  return {environment:env,connection_state:r.state,services:[{id:'web',access_url:url||null,state:r.state==='可达'?'运行中':'未知',port:r.state==='可达'?443:null,release_path:r.state==='可达'?'/srv/web/current':null,observed_version:r.state==='可达'?r.version:null,version_source:'模拟服务 /version',checked_at:r.checked}]};
 }
