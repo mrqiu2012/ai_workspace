@@ -1,32 +1,28 @@
 # 项目工作台
 
-在浏览器中管理本机的应用和游戏。可以启动或停止项目、检查磁盘占用、核对 Git 变更、打包和发布。当前为测试版。
+在浏览器中管理本机的应用和游戏。可以启动或停止项目、检查磁盘占用、查看 Git 变更、打包和发布。当前为测试版。
 
-## 下载安装
+## 下载并运行
 
-[打开 GitHub 下载页](https://github.com/mrqiu2012/ai_workspace/releases/tag/v0.1.0-beta.1)，在 **Assets** 中选择与电脑匹配的文件。安装包已内置 Node.js 和页面资源，解压后即可启动。
+1. 安装 Node.js 22.12 或更高版本（含 npm）。
+2. 在 GitHub 点击 **Code → Download ZIP**，解压后在包含 `package.json` 的目录打开终端。
+3. 首次使用或更新依赖后运行：
 
-| 电脑 | 下载文件 | 启动方式 |
-| --- | --- | --- |
-| Mac（Apple 芯片） | `ProjectWorkbench-darwin-arm64.zip` | 解压，将「项目工作台」拖入「应用程序」，双击打开 |
-| Mac（Intel 芯片） | `ProjectWorkbench-darwin-x64.zip` | 同上 |
-| Windows（x64） | `ProjectWorkbench-win32-x64.zip` | 完整解压，双击文件夹中的 `Open Workbench.cmd` |
-| Linux（x64） | `ProjectWorkbench-linux-x64.tar.gz` | 解压后在文件夹中运行 `./open-workbench` |
+   ```sh
+   npm ci
+   ```
 
-启动后会打开浏览器。服务仅监听本机回环地址，默认端口为 4787。macOS 安装包尚未公证，系统可能会提示确认打开。
+4. 启动工作台：
 
-- **模拟运行**：点击「扫描项目」即可体验。使用内置演示数据，无需登录 Codex。
-- **真实运行**：请先在本机安装并登录 Codex CLI。工作台使用当前用户登记的项目；Git 操作还需要 Git。运行、打包和发布会用到各项目自己的工具与配置。个人配置由使用者在本机提供。
+   ```sh
+   npm start
+   ```
 
-## 从源码运行
+启动时会构建页面，并自动打开浏览器。默认地址为 `http://127.0.0.1:4787/`；如果该端口已被其他程序占用，请使用终端输出的实际地址。按 Ctrl+C 可停止本次启动的服务。
 
-安装 Node.js 22.12 或更高版本。下载并解压 GitHub 的源码 ZIP，在包含 `package.json` 的目录运行：
+## 选择运行方式
 
-```sh
-npm ci
-npm start
-```
+- **模拟运行**：点击「扫描项目」即可体验内置示例，无需登录 Codex。
+- **真实运行**：先在这台电脑安装并登录 Codex CLI。工作台会发现当前用户登记的项目，项目管理操作交给本机 Codex 执行。Git 操作需要 Git，项目的启动、打包和发布使用项目自身所需的工具及配置。
 
-首次启动会构建页面并自动打开浏览器。更新源码后运行 `npm run build` 再启动。扫描结果及运行状态默认保存到当前用户主目录的 `.project-workbench`。
-
-遇到问题可在 [GitHub Issues](https://github.com/mrqiu2012/ai_workspace/issues) 反馈。
+工作台只监听本机地址，默认将扫描缓存和运行记录保存到当前用户主目录下的 `.project-workbench`。遇到问题可在 [GitHub Issues](https://github.com/mrqiu2012/ai_workspace/issues) 反馈。

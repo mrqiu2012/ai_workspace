@@ -1,9 +1,7 @@
-import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {build} from 'vite';
 
-if (!existsSync(new URL('../dist/client/index.html', import.meta.url))) {
-  const {build} = await import('vite');
-  await build({root: fileURLToPath(new URL('..', import.meta.url))});
-}
+const root = fileURLToPath(new URL('..', import.meta.url));
+await build({root});
 process.argv.push('--open');
 await import('../local/server.mjs');
