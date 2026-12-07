@@ -727,7 +727,7 @@ const server=http.createServer(async(req,res)=>{
             const servers=plan.targets.filter(t=>t.kind==='server');
             const targets=servers.length||input.serverOnly?servers:plan.targets;
             if(!targets.length)return json(res,200,{...plan,targets,summary:input.serverOnly?'尚未核对到可更新的服务器。'+plan.summary:plan.summary});
-            if(targets.length>1)return json(res,200,{...plan,targets});
+            if(targets.length>1||targets[0].environment==='local-test')return json(res,200,{...plan,targets});
             const receipt=await confirmRelease(p.path,targets[0].id);
             record(p,'deliver',receipt);return json(res,200,receipt);
           }finally{operations.delete(p.id)}

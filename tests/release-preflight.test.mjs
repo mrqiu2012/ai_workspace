@@ -9,6 +9,16 @@ const sourceFile=path.join(root,'release-agent.mjs');
 const target={label:'正式网站',kind:'server',destination:'https://example.test',scope:'网页服务',verification:'核对版本'};
 const plan=(...sources)=>({summary:'预检结果',targets:sources.map(source=>({...target,source}))});
 
+test('本机测试部署须提供完整的回环服务地址',async()=>{
+  const local=plan('release-agent.mjs');
+  Object.assign(local.targets[0],{environment:'local-test',destination:'http://localhost:8080/'});
+  assert.deepEqual(await verifyReleasePlan(root,local),local);
+  for(const destination of ['服务经 Nginx 对外提供接口','https://localhost.example.test','file:///etc/hosts','https://localhost@other.test']){
+    local.targets[0].destination=destination;
+    await assert.rejects(verifyReleasePlan(root,local),/本机访问地址/);
+  }
+});
+
 test('正式目标保留原有字段，本地依据统一为项目相对路径',async()=>{
   for(const source of ['release-agent.mjs',sourceFile,sourceFile+':31','[发布入口](release-agent.mjs#L31-L38)']){
     const result=await verifyReleasePlan(root,plan(source));

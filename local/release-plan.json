@@ -3,11 +3,11 @@
   "properties": {
     "summary": {
       "type": "string",
-      "description": "概述 targets 中列出的正式发布目标；若为空，说明缺少哪项发布依据。"
+      "description": "概述项目中有依据的发布环境；若为空，说明缺少哪项发布依据。"
     },
     "targets": {
       "type": "array",
-      "description": "项目可执行的正式发布目标，每个目标单列。仅供本地下载的构建产物归入打包记录。",
+      "description": "每个可部署环境单列；同一次部署的前端、接口和数据库属于同一目标。包括有实际发布配置和访问入口的本机测试部署。开发预览、本地下载产物和地址未定的生产环境不计。",
       "items": {
         "type": "object",
         "properties": {
@@ -15,7 +15,12 @@
             "type": "string"
           },
           "destination": {
-            "type": "string"
+            "type": "string",
+            "description": "发布目标；本机测试部署填写项目配置对应的完整 HTTP(S) 回环访问地址。"
+          },
+          "environment": {
+            "type": "string",
+            "enum": ["local-test", "release"]
           },
           "scope": {
             "type": "string"
@@ -39,6 +44,7 @@
         "required": [
           "label",
           "destination",
+          "environment",
           "scope",
           "verification",
           "source",

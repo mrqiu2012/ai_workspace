@@ -49,6 +49,11 @@ export async function verifyReleasePlan(root,result){
     // Dropping a candidate here could turn a multi-target choice into an automatic publish.
     if(!source)throw Error('发布预检未通过：「'+target.label+'」的依据未能定位到项目内的文件，请重新预检。');
     if(!target.destination.trim()||!target.scope.trim())throw Error('发布预检未通过：「'+target.label+'」缺少发布位置或交付范围。');
+    if(target.environment==='local-test'){
+      const url=URL.canParse(target.destination)?new URL(target.destination):null;
+      if(target.kind!=='server'||!url||!['http:','https:'].includes(url.protocol)||!['localhost','127.0.0.1','[::1]'].includes(url.hostname)||url.username||url.password)
+        throw Error('本机测试部署缺少有效的本机访问地址，请重新预检。');
+    }
     targets.push({...target,source});
   }
   return {summary:result.summary,targets};
@@ -60,5 +65,8 @@ export async function discoverReleases(root){
 }
 
 export async function publishRelease(root,target){
-  return ask(root,'publish',projectPrompt({root,target},'把当前版本发布到选中的目标，看看是否已经生效。'));
+  const goal=target.environment==='local-test'
+    ? '我已确认在这台电脑部署这个测试环境。用项目的部署配置准备本地所需配置，实际启动整套服务，仅通过回环地址开放入口，核验网页、接口和部署版本。'
+    : '把当前版本发布到选中的目标，看看是否已经生效。';
+  return ask(root,'publish',projectPrompt({root,target},goal));
 }
